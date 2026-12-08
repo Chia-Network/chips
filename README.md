@@ -12,9 +12,6 @@ The rest of this document is a summary of all notable CHIPs, organized by status
 
 ### Draft
 * [55 - CATalog](https://github.com/Chia-Network/chips/pull/212)
-* [59 - Pooling v2](https://github.com/Chia-Network/chips/pull/203)
-* [60 - Titled CATs](https://github.com/Chia-Network/chips/pull/205)
-* [61 - Remote compact VDF proofs](https://github.com/Chia-Network/chips/pull/209)
 * [64 - Cyberphysics Chia Continuum](https://github.com/Chia-Network/chips/pull/221)
 * [65 - English Auctions for NFTs](https://github.com/Chia-Network/chips/pull/224)
 * [66 - DOG token standard](https://github.com/Chia-Network/chips/pull/229)
@@ -22,9 +19,10 @@ The rest of this document is a summary of all notable CHIPs, organized by status
 ### Review
 * [48 - New Proof of Space](https://github.com/Chia-Network/chips/pull/160)
 * [49 - 3.0 Fork Info](https://github.com/Chia-Network/chips/pull/161)
-* [56 - Fee CATs](https://github.com/Chia-Network/chips/pull/194)
 * [57 - Silent Payments](https://github.com/Chia-Network/chips/pull/198)
 * [58 - Parallel Voting at Scale](https://github.com/Chia-Network/chips/pull/202)
+* [59 - Pooling v2](https://github.com/Chia-Network/chips/pull/203)
+* [61 - Remote compact VDF proofs](https://github.com/Chia-Network/chips/pull/209)
 * [62 - The Forge: Weighted N-Asset AMM](https://github.com/Chia-Network/chips/pull/217)
 
 ### Review (Fast Track)
@@ -81,6 +79,8 @@ The rest of this document is a summary of all notable CHIPs, organized by status
 * [24 - DAO1 standard](https://github.com/Chia-Network/chips/pull/93)
 * [46 - Detecting Dishonest NFT Offers](https://github.com/Chia-Network/chips/pull/151)
 * [53 - Secure the Bag for distributed payouts](https://github.com/Chia-Network/chips/pull/183)
+* [56 - Fee CATs](https://github.com/Chia-Network/chips/pull/194)
+* [60 - Titled CATs](https://github.com/Chia-Network/chips/pull/205)
 
 ### Withdrawn
 * [3 - Minimum Fee](https://github.com/Chia-Network/chips/pull/13)
