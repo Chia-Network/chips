@@ -85,7 +85,7 @@ The operators accept the result with SHA-256(m) as `msg_digest`.
 
 Signers that hash the message themselves with SHA-384 or SHA-512, such as WebAuthn's ES384, aren't supported. They would need SHA-384 or SHA-512 on chain, which this CHIP doesn't add. SHA-384 written in CLVM is estimated to add about 20 million to a spend.
 
-The operators could also accept 48- and 64-byte digests, so that a later SHA-384 or SHA-512 operator wouldn't need new verify opcodes. This CHIP keeps CHIP-11's 32 bytes. This has to be decided before activation.
+The operators take 32-byte digests only. A longer digest is only useful with SHA-384 or SHA-512 on chain, which needs a soft fork of its own. Verify opcodes for longer digests can come in that fork.
 
 ### Why these costs
 
@@ -134,7 +134,7 @@ When it is called, an operator:
 3. Fails unless `pubkey` is a SEC1-encoded point on the curve, other than the point at infinity, in one of the forms that `secp256r1_verify` accepts today:
    * compressed: tag `0x02` or `0x03`, then x
    * uncompressed: tag `0x04`, then x and y
-   * compact: tag `0x05`, then x. The `elliptic-curve` crate that clvm_rs uses decodes this form, and `secp256r1_verify` accepts it
+   * compact: tag `0x05`, then x, for the point whose y is the smaller of y and p − y, where p is the field prime, as `secp256r1_verify` decodes it
 4. Fails if `msg_digest` isn't exactly 32 bytes
 5. Fails unless `signature` is exactly twice the size of the curve's field elements, as `r || s` in big-endian, with both `r` and `s` in the range 1 to n − 1, where n is the order of the curve
 6. Verifies the signature with ECDSA, as specified in FIPS 186-5, taking `msg_digest` as the hash of the message. A signature and its twin with `n − s` in place of `s` are both accepted, as `secp256r1_verify` accepts both
@@ -210,6 +210,7 @@ With a keyword added for each new operator, the same program for secp384r1 compi
 
 The test cases will be added to the [op-tests](https://github.com/Chia-Network/clvm_rs/tree/main/op-tests) folder of the clvm_rs GitHub repository, in files named `test-secp384r1.txt` and `test-secp521r1.txt`, in the format of `test-secp256r1.txt`. They will include, for each curve:
 * Valid signatures, with the key in each of its accepted forms
+* Compact keys, which verify only when the key's y is the smaller of y and p − y
 * A signature and its twin with `n − s`
 * A signature over a zero-padded SHA-256 digest, made with SHA-384 on P-384 or SHA-512 on P-521
 * A changed bit in the key, the digest and the signature
@@ -291,7 +292,7 @@ Tested on both curves alongside `secp256r1_verify`, the sketch behaved the same 
 P-384 and P-521 offer about 192 and 256 bits of security against the discrete logarithm. With a SHA-256 digest, a signature's strength against collisions is 128 bits, as for the rest of Chia.
 
 The main risk to consensus is disagreement between implementations. Every node must accept exactly the same keys and signatures. Two points need care:
-* **The compact key form** (tag `0x05`). The `elliptic-curve` crate and `secp256r1_verify` accept it, and OpenSSL rejects it. This CHIP accepts it, as `secp256r1_verify` does. Reviewers may prefer to reject it, but the specification must name the accepted forms either way
+* **The compact key form** (tag `0x05`). `secp256r1_verify` accepts it and OpenSSL doesn't. This CHIP accepts it, decoded as the specification says
 * **The `n − s` twin.** Both are accepted, as with `secp256r1_verify`. Swapping a signature for its twin changes the spend bundle's id, not what it does
 
 Before activation, the implementation must be tested against these vectors and a second implementation, including invalid inputs, and must have a security review.
