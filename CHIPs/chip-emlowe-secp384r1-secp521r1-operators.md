@@ -89,7 +89,7 @@ The operators take 32-byte digests only. A longer digest is only useful with SHA
 
 ### Why these costs
 
-Each cost charges verification at least as much per microsecond as `secp256r1_verify` on the slowest full-node machine, plus about 30%. A block full of these calls then validates no slower than a block full of `secp256r1_verify` calls. The operator cost must be safe on its own, since a block generator can repeat a call without paying for its bytes again.
+Each cost charges verification at least as much per microsecond as `secp256r1_verify` on the slowest full-node machine, with a margin of at least 20%. A block full of these calls then validates no slower than a block full of `secp256r1_verify` calls. The operator cost must be safe on its own, since a block generator can repeat a call without paying for its bytes again.
 
 That machine is the Raspberry Pi 4, Chia's [minimum](https://docs.chia.net/coin-set-costs/) for a full node. The larger curves are relatively slower there: P-521 takes 3.6 times as long as P-256 on a Pi 4, and 2.3 times on Apple silicon.
 
@@ -103,14 +103,14 @@ The times below cover decoding the key and signature and verifying a 32-byte dig
 | Raspberry Pi 4, 2.0 GHz | 848.1 µs | 4.06× | 3.63× | 7,501,800 | 6,711,400 |
 | Raspberry Pi 4, 1.8 GHz | 944.7 µs | 4.06× | 3.64× | 7,509,100 | 6,733,100 |
 
-The proposed costs are the Pi 4's, rounded up by about 30%:
+Both operators are proposed at the same cost:
 
 | Operator | Proposed cost | Margin on a Pi 4 | Margin on Apple M3 Pro |
 |:--|--:|--:|--:|
-| `secp384r1_verify` | 10,000,000 | 1.33 | 1.59 |
+| `secp384r1_verify` | 9,000,000 | 1.20 | 1.43 |
 | `secp521r1_verify` | 9,000,000 | 1.34 | 2.09 |
 
-With these crates P-384 is slower than P-521 on every machine, so the costs follow the measurements, not the curve sizes. Any implementation must verify within the time its cost allows.
+These margins are for the crates' default settings, where P-384 is slower than P-521. With the `p384` crate's optional fiat-crypto backend, P-384 verifies about 1.7 times as fast on a Pi 4 and is faster than P-521. Any implementation must verify within the time its cost allows.
 
 These costs should be checked with the CLVM's cost benchmarks before activation.
 
@@ -119,10 +119,10 @@ For scale, a spend pays 12,000 cost for each byte of the block generator:
 | Curve | Public key (compressed) | Signature | Cost of their bytes | Cost of the operator |
 |:--|--:|--:|--:|--:|
 | secp256r1 | 33 | 64 | 1,164,000 | 1,850,000 |
-| secp384r1 | 49 | 96 | 1,740,000 | 10,000,000 |
+| secp384r1 | 49 | 96 | 1,740,000 | 9,000,000 |
 | secp521r1 | 67 | 132 | 2,388,000 | 9,000,000 |
 
-A vault member like `secp256r1_member` (9.7 million) would cost about 18.4 million with P-384 and 18.1 million with P-521.
+A vault member like `secp256r1_member` (9.7 million) would cost about 17.4 million with P-384 and 18.1 million with P-521.
 
 ## Specification
 
@@ -144,7 +144,7 @@ From the soft fork's activation height, the operators are available both inside 
 
 #### secp384r1_verify
 
-Opcode: `0x98967f00`
+Opcode: `0x89543f01`
 
 Functionality: Verifies a signature that uses the secp384r1 curve
 
@@ -158,7 +158,7 @@ Note about `msg_digest` (the sha256 hash of the message to be signed): as for th
 
 Usage: `(secp384r1_verify pubkey msg_digest signature)`
 
-CLVM Cost: `10 000 000`
+CLVM Cost: `9 000 000`
 
 #### secp521r1_verify
 
@@ -180,11 +180,11 @@ CLVM Cost: `9 000 000`
 
 #### Opcodes
 
-Each opcode is the operator's cost minus one, as three bytes, followed by `0x00`, which selects the constant cost function:
+Each opcode is the operator's cost minus one, as three bytes, followed by a byte whose top two bits are 0, which selects the constant cost function. The last byte tells the two operators apart:
 
 | Operator | Cost | Cost − 1 | Opcode |
 |:--|--:|:--|:--|
-| `secp384r1_verify` | 10,000,000 | `0x98967f` | `0x98967f00` |
+| `secp384r1_verify` | 9,000,000 | `0x89543f` | `0x89543f01` |
 | `secp521r1_verify` | 9,000,000 | `0x89543f` | `0x89543f00` |
 
 clvm_rs 0.22 charges exactly these costs for these opcodes as unknown operators in consensus mode, and rejects them in mempool mode.
@@ -197,10 +197,10 @@ The Chialisp compiler turns the keyword `secp256r1_verify` into its opcode:
 (mod (PUBKEY MSG SIG) (secp256r1_verify PUBKEY MSG SIG))  ; compiles to (0x1c3a8f00 2 5 11)
 ```
 
-With a keyword added for each new operator, the same program for secp384r1 compiles to `(0x98967f00 2 5 11)`:
+With a keyword added for each new operator, the same program for secp384r1 compiles to `(0x89543f01 2 5 11)`:
 
 ```
-(mod (PUBKEY MSG SIG) (secp384r1_verify PUBKEY MSG SIG))  ; compiles to (0x98967f00 2 5 11)
+(mod (PUBKEY MSG SIG) (secp384r1_verify PUBKEY MSG SIG))  ; compiles to (0x89543f01 2 5 11)
 ```
 
 ## Test Cases
@@ -232,7 +232,7 @@ A sketch of `secp384r1_verify`, written against clvm_rs 0.22 and `p384` 0.14. `s
 use p384::ecdsa::signature::hazmat::PrehashVerifier;
 use p384::ecdsa::{Signature as P384Signature, VerifyingKey as P384VerifyingKey};
 
-const SECP384R1_VERIFY_COST: Cost = 10000000;
+const SECP384R1_VERIFY_COST: Cost = 9000000;
 
 // expects: pubkey msg sig
 pub fn op_secp384r1_verify(
