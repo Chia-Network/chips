@@ -40,9 +40,7 @@ Without an operator, a verifier has to be written with the CLVM's integer arithm
 
 P-521 is included because it is NIST's largest curve. Both operators use one implementation family, so the second adds little code.
 
-This CHIP doesn't decide whether any wallet or vault puzzle should use these curves. It provides the operators, so that the choice doesn't depend on a verifier written in CLVM.
-
-To solve this, two new operators will be added to the CLVM, one for secp384r1 and one for secp521r1.
+This CHIP adds the operators. It doesn't decide which wallets or vaults should use these curves.
 
 ## Backwards Compatibility
 
@@ -65,29 +63,37 @@ No hard fork is needed. Each operator has a constant cost, which is set by its o
 
 The new operators take the same arguments as `secp256r1_verify`, return `nil` or raise in the same cases, and are added in the same way. A puzzle that uses `secp256r1_verify` today can move to a larger curve by changing the opcode and the sizes of its key and signature.
 
-CHIP-11 gave the secp operators 4-byte opcodes from the space of unknown operators, with the constant cost function: the cost is the first three bytes of the opcode plus one, whatever the arguments are. The opcode of `secp256r1_verify` is `0x1c3a8f00`, and `0x1c3a8f + 1` is `1 850 000`, the cost of the operator. A node that predates the soft fork charges the same cost as a node that verifies the signature. The only difference is that an upgraded node raises when the signature is invalid, which makes the change a soft fork.
+CHIP-11 gave the secp operators 4-byte opcodes from the unknown-operator space, with a constant cost: the first three bytes of the opcode plus one. For `secp256r1_verify`, `0x1c3a8f00` gives 1,850,000. A node from before the soft fork charges the same cost but doesn't check the signature, which makes the change a soft fork.
 
-In the [implementation](https://github.com/Chia-Network/clvm_rs/pull/303), the secp operators were enabled by a soft-fork flag, `ENABLE_SECP_OPS`, and accepted both inside and outside the `softfork` guard. (CHIP-11's text says to call them from inside the guard until its hard fork.) This CHIP follows the implementation. Its operators can be called directly.
+The [implementation](https://github.com/Chia-Network/clvm_rs/pull/303) enabled the secp operators with a soft-fork flag, `ENABLE_SECP_OPS`, both inside and outside the `softfork` guard, although CHIP-11's text says to use the guard until its hard fork. This CHIP follows the implementation.
 
-The cost is fixed by the opcode. If a cost has to change, the opcode changes with it. This happened to `secp256k1_verify`: a week after the secp operators were merged, its cost was [raised](https://github.com/Chia-Network/clvm_rs/pull/314) from 850,000 to 1,300,000, and its opcode moved from `0x0cf84f00` to `0x13d61f00`.
+The opcode fixes the cost, so changing a cost means changing the opcode. This happened to `secp256k1_verify`: its cost was [raised](https://github.com/Chia-Network/clvm_rs/pull/314) from 850,000 to 1,300,000, and its opcode moved from `0x0cf84f00` to `0x13d61f00`.
 
 ### Why a 32-byte digest
 
-As with `secp256r1_verify`, the message is the 32-byte SHA-256 digest of what was signed. The CLVM computes no other hash that a signer would use with these curves. ECDSA uses a digest that is shorter than the curve's order as it is, so a SHA-256 digest is a valid input on both curves.
+As with `secp256r1_verify`, the message is the 32-byte SHA-256 digest of what was signed, since SHA-256 is the only such hash the CLVM computes. ECDSA takes a digest shorter than the curve's order as it is.
 
-The digest limits the strength of a signature to SHA-256's 128 bits of collision resistance, below the 192 and 256 bits of the curves. That is the same strength as the SHA-256 hashes that coin ids and puzzle hashes rest on.
+This limits a signature to SHA-256's 128 bits of collision resistance, below the curves' 192 and 256 bits. Coin ids and puzzle hashes have the same limit.
 
-A signer has to be able to sign a SHA-256 digest with a P-384 or P-521 key. Software keys can, and so can HSMs and security keys that sign a digest they are given. Some key services and passkeys pair P-384 with SHA-384 and P-521 with SHA-512, and sign only a digest of that hash. Their keys would need a SHA-384 or SHA-512 operator, which this CHIP doesn't add. SHA-384 written in CLVM is estimated to add about 20 million to a spend.
+Signers must sign a SHA-256 digest. Software keys, HSMs, security keys and phone keystores can.
 
-The operators could accept 48- and 64-byte digests as well, so that a later CHIP adding SHA-384 or SHA-512 wouldn't need new verify opcodes. This CHIP keeps the 32-byte digest of CHIP-11. Reviewers may prefer the wider choice, which costs nothing now, but it would have to be decided before activation.
+Signers that only offer SHA-384 or SHA-512 over a given digest can sign the SHA-256 digest padded with leading zeros, since ECDSA reads the digest as an integer:
+* P-384: sign `0x00` × 16 ‖ SHA-256(m) as a SHA-384 digest
+* P-521: sign `0x00` × 32 ‖ SHA-256(m) as a SHA-512 digest
+
+The operators accept the result with SHA-256(m) as `msg_digest`.
+
+Signers that hash the message themselves with SHA-384 or SHA-512, such as WebAuthn's ES384, aren't supported. They would need SHA-384 or SHA-512 on chain, which this CHIP doesn't add. SHA-384 written in CLVM is estimated to add about 20 million to a spend.
+
+The operators could also accept 48- and 64-byte digests, so that a later SHA-384 or SHA-512 operator wouldn't need new verify opcodes. This CHIP keeps CHIP-11's 32 bytes. This has to be decided before activation.
 
 ### Why these costs
 
-Each cost was set so that, on the slowest machine that runs a full node, verification is charged at least as much per microsecond as `secp256r1_verify`, and then rounded up by about 30%. A block filled with these verifications then takes no longer to validate than a block filled with `secp256r1_verify` calls, which the chain already allows. The operator cost has to be safe on its own: a block generator can repeat a call to the operator on the same key and signature without paying for their bytes again.
+Each cost charges verification at least as much per microsecond as `secp256r1_verify` on the slowest full-node machine, plus about 30%. A block full of these calls then validates no slower than a block full of `secp256r1_verify` calls. The operator cost must be safe on its own, since a block generator can repeat a call without paying for its bytes again.
 
-That machine is the Raspberry Pi 4. Chia names it as the [minimum](https://docs.chia.net/coin-set-costs/) for a full node, and the limit on a block's cost was set so that a Pi 4 can validate a full block in time. How much slower the larger curves are than P-256 depends on the processor: on Apple's cores P-521 takes 2.3 times as long as P-256, and on the Pi 4's Cortex-A72 it takes 3.6 times as long. Costs set on Apple silicon alone would charge P-521 about a fifth less than its time on a Pi 4.
+That machine is the Raspberry Pi 4, Chia's [minimum](https://docs.chia.net/coin-set-costs/) for a full node. The larger curves are relatively slower there: P-521 takes 3.6 times as long as P-256 on a Pi 4, and 2.3 times on Apple silicon.
 
-The times below are for decoding the key and signature and verifying a 32-byte digest, with RustCrypto's crates (`p256`, `p384` and `p521` 0.14), built with Rust 1.93. Each is the median of three runs, each the best of seven, for the slower of the compressed and uncompressed key. The two Pis and the Intel machine were running a full node at the time. The ratios agreed between runs, and between the two Pis at different clock speeds.
+The times below cover decoding the key and signature and verifying a 32-byte digest, with RustCrypto's `p256`, `p384` and `p521` 0.14 and Rust 1.93. Each is the median of three runs of best-of-seven, for the slower key form. The Pis and the Intel machine were running a full node.
 
 | Machine | P-256 | P-384 | P-521 | Cost of P-384 at the rate of `secp256r1_verify` | Cost of P-521 at that rate |
 |:--|--:|--:|--:|--:|--:|
@@ -104,9 +110,9 @@ The proposed costs are the Pi 4's, rounded up by about 30%:
 | `secp384r1_verify` | 10,000,000 | 1.33 | 1.59 |
 | `secp521r1_verify` | 9,000,000 | 1.34 | 2.09 |
 
-In these crates P-384 verifies more slowly than P-521 on every machine measured, and the costs follow the measurements rather than the sizes of the curves. Whatever implementation nodes use, each operator has to verify within the time its cost allows.
+With these crates P-384 is slower than P-521 on every machine, so the costs follow the measurements, not the curve sizes. Any implementation must verify within the time its cost allows.
 
-These costs are a proposal. Before activation, they should be checked with the CLVM's own cost benchmarks, as was done for the secp operators.
+These costs should be checked with the CLVM's cost benchmarks before activation.
 
 For scale, a spend pays 12,000 cost for each byte of the block generator:
 
@@ -116,7 +122,7 @@ For scale, a spend pays 12,000 cost for each byte of the block generator:
 | secp384r1 | 49 | 96 | 1,740,000 | 10,000,000 |
 | secp521r1 | 67 | 132 | 2,388,000 | 9,000,000 |
 
-A vault member like `secp256r1_member` would cost about 18.4 million with P-384 and about 18.1 million with P-521, estimated from its 9.7 million with the operator's cost and the extra bytes of key and signature.
+A vault member like `secp256r1_member` (9.7 million) would cost about 18.4 million with P-384 and 18.1 million with P-521.
 
 ## Specification
 
@@ -205,6 +211,7 @@ With a keyword added for each new operator, the same program for secp384r1 compi
 The test cases will be added to the [op-tests](https://github.com/Chia-Network/clvm_rs/tree/main/op-tests) folder of the clvm_rs GitHub repository, in files named `test-secp384r1.txt` and `test-secp521r1.txt`, in the format of `test-secp256r1.txt`. They will include, for each curve:
 * Valid signatures, with the key in each of its accepted forms
 * A signature and its twin with `n − s`
+* A signature over a zero-padded SHA-256 digest, made with SHA-384 on P-384 or SHA-512 on P-521
 * A changed bit in the key, the digest and the signature
 * A point that isn't on the curve, the point at infinity, and each tag that isn't accepted
 * `r` or `s` equal to 0 or to n
@@ -215,7 +222,7 @@ The vectors will be cross-checked against NIST's ECDSA signature-verification ve
 
 ## Reference Implementation
 
-The implementation hasn't been written yet. It will consist of:
+A draft of the clvm_rs part is in [clvm_rs#890](https://github.com/Chia-Network/clvm_rs/pull/890). The implementation consists of:
 * Two operators in `secp_ops.rs` of [clvm_rs](https://github.com/Chia-Network/clvm_rs), copied from `op_secp256r1_verify` with the types of the larger curves. They will be dispatched in the 4-byte branch of `ChiaDialect::op`, next to the secp256 operators, when a new soft-fork flag is set
 * The activation height in [chia_rs](https://github.com/Chia-Network/chia_rs) and [chia-blockchain](https://github.com/Chia-Network/chia-blockchain), which will set the flag from that height
 * The keywords `secp384r1_verify` and `secp521r1_verify` in the Chialisp compiler, [clvm_tools_rs](https://github.com/Chia-Network/clvm_tools_rs), as it has for the secp256 operators
@@ -277,19 +284,17 @@ pub fn op_secp384r1_verify(
 }
 ```
 
-The sketch was tested on keys and signatures of both curves, alongside clvm_rs's own `secp256r1_verify`. It returned `nil` at the operator's cost for a valid signature, with a compressed or an uncompressed key, and for the twin with `n − s`. It raised for a changed bit in the signature, another digest, a key with a changed tag, a 31-byte digest, a signature one byte short, and a missing argument. In each case `secp256r1_verify` behaved the same way. The signature decoder rejects `r` or `s` equal to 0 or to n on both curves, and accepts n − 1. A real implementation may give the larger curves an error of their own in place of `Secp256Failed`.
+Tested on both curves alongside `secp256r1_verify`, the sketch behaved the same way. It returned `nil` for valid signatures, with either key form and for the `n − s` twin. It raised for a changed bit, another digest, a changed key tag, a 31-byte digest, a short signature and a missing argument. The decoder rejects `r` or `s` equal to 0 or n, and accepts n − 1.
 
 ## Security
 
 P-384 and P-521 offer about 192 and 256 bits of security against the discrete logarithm. With a SHA-256 digest, a signature's strength against collisions is 128 bits, as for the rest of Chia.
 
 The main risk to consensus is disagreement between implementations. Every node must accept exactly the same keys and signatures. Two points need care:
-* **The compact key form.** The `elliptic-curve` crate accepts the compact form, tag `0x05`, and `secp256r1_verify` accepts it today. OpenSSL rejects it: through pyca/cryptography 51, it refused the compact form of a key on both curves. This CHIP specifies it for consistency with `secp256r1_verify`. A review may prefer to reject it in the new operators, but the specification has to name the accepted forms either way
-* **The twin with `n − s`.** Both signatures are accepted, as with `secp256r1_verify`. A spend's signature can be replaced by its twin, which changes the spend bundle's id but not what it does
+* **The compact key form** (tag `0x05`). The `elliptic-curve` crate and `secp256r1_verify` accept it, and OpenSSL rejects it. This CHIP accepts it, as `secp256r1_verify` does. Reviewers may prefer to reject it, but the specification must name the accepted forms either way
+* **The `n − s` twin.** Both are accepted, as with `secp256r1_verify`. Swapping a signature for its twin changes the spend bundle's id, not what it does
 
-Before activation, the implementation must be tested against the vectors listed above and against a second, independent implementation, including on invalid and malformed inputs.
-
-The code involved with this CHIP will need a security review before activation.
+Before activation, the implementation must be tested against these vectors and a second implementation, including invalid inputs, and must have a security review.
 
 ## Additional Assets
 
