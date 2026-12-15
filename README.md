@@ -13,7 +13,6 @@ The rest of this document is a summary of all notable CHIPs, organized by status
 ### Draft
 * [55 - CATalog](https://github.com/Chia-Network/chips/pull/212)
 * [64 - Cyberphysics Chia Continuum](https://github.com/Chia-Network/chips/pull/221)
-* [65 - English Auctions for NFTs](https://github.com/Chia-Network/chips/pull/224)
 * [66 - DOG token standard](https://github.com/Chia-Network/chips/pull/229)
 * [67 - secp384r1 and secp521r1 CLVM operators](https://github.com/Chia-Network/chips/pull/232)
 
@@ -25,6 +24,7 @@ The rest of this document is a summary of all notable CHIPs, organized by status
 * [59 - Pooling v2](https://github.com/Chia-Network/chips/pull/203)
 * [61 - Remote compact VDF proofs](https://github.com/Chia-Network/chips/pull/209)
 * [62 - The Forge: Weighted N-Asset AMM](https://github.com/Chia-Network/chips/pull/217)
+* [65 - English Auctions for NFTs](https://github.com/Chia-Network/chips/pull/224)
 
 ### Review (Fast Track)
 * [63 - Minimum Fee for Block Creation](https://github.com/Chia-Network/chips/pull/219)
