@@ -15,6 +15,7 @@ The rest of this document is a summary of all notable CHIPs, organized by status
 * [64 - Cyberphysics Chia Continuum](https://github.com/Chia-Network/chips/pull/221)
 * [66 - DOG token standard](https://github.com/Chia-Network/chips/pull/229)
 * [67 - secp384r1 and secp521r1 CLVM operators](https://github.com/Chia-Network/chips/pull/232)
+* [68 - CLVM verify operator](https://github.com/Chia-Network/chips/pull/235)
 
 ### Review
 * [48 - New Proof of Space](https://github.com/Chia-Network/chips/pull/160)
