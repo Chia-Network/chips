@@ -368,7 +368,19 @@ For time-weighted scoring:
 * `B(u, x)` is the eligible balance of holder `u` after all the transfers in block `x`. A coin counts from the block that creates it, and no longer counts in the block that spends it.
 * The emission of block `x` is `emittable(x + 1) - emittable(x)`, with `emittable` as defined under Campaign schedule and with the campaign's `budget`, which is the amount after the creation fee. The time-weighted part of it is `time_bps / 10000`.
 * In each block, holder `u` is credited that part multiplied by `B(u, x)` over the sum of all eligible balances in the block, as an exact fraction. A block with no eligible holder credits no one, and its emission returns to the creator at reclaim.
-* A holder's cumulative amount in a root is the sum of their credits from the campaign's `start` to the root's `end`, rounded down once. If an earlier active root credited a different split, later roots correct it from new emission, and the total of a campaign still never falls.
+* A holder's cumulative amount in a root is the sum of their credits from the campaign's `start` to the root's `end`, rounded down once. This holds as long as every earlier active root was the one the engine computes. The next part covers the other case.
+
+**Correcting a wrong root.** A root that became active with another split than the engine's cannot be undone, because holders may have claimed from it. Later roots pay back what it left owing, from new emission only. For each campaign, the engine keeps two exact fractions for each holder `u`: `A(u)`, what has been credited, and `D(u)`, what is still owed, which is negative for a holder who was overpaid. Both start at 0. For each root, in order:
+
+1. Let `N(u)` be the holder's credits, as defined above, in the blocks the root covers.
+2. Let `g(u) = min(N(u), -D(u))` for each holder with `D(u) < 0`, and 0 for the others. Let `P` be the sum of all `g(u)`, and `Q` the sum of `D(u)` over the holders with `D(u) > 0`. If `P > Q`, multiply every `g(u)` by `Q / P` and set `P = Q`.
+3. Add `N(u) - g(u)` to `A(u)`, and `g(u)` to `D(u)`. If `Q > 0`, also move `P * D(u) / Q` from `D(u)` to `A(u)` for each holder with `D(u) > 0`, using the `D(u)` of step 2.
+4. The holder's cumulative amount is `A(u)` rounded down, and the campaign's total is the sum of those amounts.
+5. If the root that became active lists other amounts, `A(u)` becomes the listed amount for each holder it lists, and returns to its value before step 3 for each holder it does not list. The difference moves to `D(u)`, so that `A(u) + D(u)` does not change.
+
+When every active root is the engine's, `D` stays 0 and this gives the sum above. New emission is the only source, so whatever is still owed when a campaign ends stays unpaid. No holder's amount and no campaign's total falls, and a total stays within `emittable(end)`.
+
+A root that lists less for a holder than an earlier active root did cannot be continued in this way. It SHOULD be vetoed or disputed. If it becomes active, the engine MUST NOT compute further roots from it.
 
 Fee-weighted scoring for liquidity tokens, gates, boosts and collection ids are defined in the reference implementation's [specification](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/docs/SPEC.md) (section 6). An engine that supports them SHOULD follow it. An operator MUST NOT admit a campaign whose terms its engine does not support.
 
@@ -531,6 +543,8 @@ These live beside the reference implementation, in the public [`forge-campaign`]
 * License and third-party notices - [`LICENSE`](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/LICENSE), [`THIRD_PARTY_NOTICES.md`](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/THIRD_PARTY_NOTICES.md)
 
 ## Revision History
+
+**Revision 3 (2026-12-22).** Text only; no puzzle changed. Scoring now defines how later roots correct a root that became active with a wrong split.
 
 **Revision 2 (2026-12-22).** Text only; no puzzle changed. In response to the automated review on the pull request:
 
