@@ -380,6 +380,8 @@ For time-weighted scoring:
 
 When every active root is the engine's, `D` stays 0 and this gives the sum above. New emission is the only source, so whatever is still owed when a campaign ends stays unpaid. No holder's amount and no campaign's total falls. A total stays within `emittable(end)`, because after step 5 the amounts `A(u)` add up to the total of a root that `post_root` accepted, and step 3 adds no more than the new emission.
 
+Step 5 applies to every holder, including one the root scored correctly. The part of a mojo that rounding left out of that holder's amount, or their whole amount if it was below one mojo and so not listed, moves to `D(u)`. It stays owed and is repaid like any other debt. If no overpaid holder earns again, a correctly scored holder loses less than one mojo for each wrong root that became active. Keeping these fractions in `A(u)` instead could push a later total over the ceiling.
+
 A root that lists less for a holder than an earlier active root did, or that leaves out a holder an earlier one listed, cannot be continued in this way. It SHOULD be vetoed or disputed. If it becomes active, the engine MUST NOT compute further roots from it.
 
 Fee-weighted scoring for liquidity tokens, gates, boosts and collection ids are defined in the reference implementation's [specification](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/docs/SPEC.md) (section 6). An engine that supports them SHOULD follow it. An operator MUST NOT admit a campaign whose terms its engine does not support.
@@ -507,6 +509,7 @@ The fee recipient gains from a rejected dispute, so it SHOULD NOT be a party tha
 * **The bond is a fixed amount of XCH.** If its value rises, disputing becomes harder. If it falls, freezing roots becomes cheaper. Each rejected dispute still costs the disputer the whole bond.
 * **Dispute windows are short compared with human response times.** The check is only as good as the software watching it. Anyone with a stake in a campaign SHOULD be able to run a watcher that recomputes each pending root.
 * **Revocable CATs are outside profile 1.** The reserve and every payment use the plain CAT layer, without the revocation layer of CHIP-0038. A distributor MUST NOT be offered for a reward asset whose coins carry that layer.
+* **A payment sent straight to the reserve's address is lost.** The singleton controls only the one coin it knows as its reserve. A coin that anyone else creates at the same puzzle hash is never counted, and no action can spend it. The same holds for the bond's address. The reserve grows only through `create`.
 * **The number of campaigns is limited** by `max_campaigns`, because they are held in state. The admin can reclaim a finished campaign for its creator, so an abandoned one does not hold its place forever.
 
 ### Threats and mitigations
@@ -526,6 +529,7 @@ The fee recipient gains from a rejected dispute, so it SHOULD NOT be a party tha
 ### Guidance for implementers
 
 * Never offer a holder a claim from a root that is still pending.
+* Never show the reserve's address as somewhere to pay. A sponsor who wants to add funds creates another campaign.
 * Before signing, rebuild the campaign id or the claim leaf from what the user sees. Do not sign a hash supplied by a server.
 * Do not put two payments of the same amount to the same address in one singleton spend, because they would create the same coin twice.
 * An action added to these puzzles makes a new profile, and needs its own review.
@@ -543,6 +547,8 @@ These live beside the reference implementation, in the public [`forge-campaign`]
 * License and third-party notices - [`LICENSE`](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/LICENSE), [`THIRD_PARTY_NOTICES.md`](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/THIRD_PARTY_NOTICES.md)
 
 ## Revision History
+
+**Revision 5 (2026-12-22).** Text only; no puzzle changed. The correction of a wrong root now says what happens to the fraction of a mojo of a correctly scored holder. Known limits and the guidance for implementers warn that a payment sent straight to the reserve's address is lost.
 
 **Revision 4 (2026-12-22).** Text only; no puzzle changed. In the correction of a wrong root, a holder the root does not list now restarts from 0, with the difference still owed, so the next total cannot exceed the ceiling. Leaving out a holder that an earlier root listed is now named as a case that cannot be continued.
 
