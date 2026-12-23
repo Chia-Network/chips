@@ -127,7 +127,7 @@ A CHIP cannot be changed once it is final, and a distributor cannot be changed o
 4. refuse, on chain, a commitment that releases more of a budget than its schedule allows, or less than an earlier active one did;
 5. keep every commitment unclaimable for a period in which it can be stopped, by more than one party;
 6. pay only the address the commitment names, and only when that address, or a delegate it granted, authorizes the claim;
-7. return what is unclaimed only to the campaign's creator, and only after a claim period fixed when the campaign was created;
+7. return what is unclaimed only to the campaign's creator, and only after a claim period that is fixed when the campaign is created and counted from the campaign's end;
 8. keep the identity of its reserve out of the reach of any solution;
 9. be scored by a published, deterministic method, from public inputs, so that anyone can recompute a commitment.
 
@@ -148,7 +148,7 @@ A CHIP cannot be changed once it is final, and a distributor cannot be changed o
 * MUST be launched as new distributors. It cannot alter a distributor, a campaign or a claim that already exists;
 * does not need a change to this CHIP. It can be specified in a CHIP of its own, or in any public document that cannot be altered afterwards.
 
-A wallet or an indexer recognizes a profile by rebuilding `LEAVES_ROOT` from that profile's puzzles (see Verifying a distributor). It MUST treat a distributor of a profile it does not know as unknown, and MUST NOT guess from a similar layout.
+A wallet or an indexer recognizes a profile by rebuilding the distributor's puzzle hash from that profile's puzzles, including its finalizer (see Verifying a distributor). It MUST treat a distributor of a profile it does not know as unknown, and MUST NOT guess from a similar layout.
 
 ### Terms and roles
 
@@ -251,7 +251,7 @@ id = tree_hash(["flpcr-campaign-v1", distributor_id, creator, reward_asset, amou
 ```
 
 * Requires `h + 32 <= start <= h + max_campaign_length`, and a length `end - start` between `min_campaign_length` and `max_campaign_length`.
-* Requires `4 * (dispute_blocks + 32) <= claim_window <= max_campaign_length`. The lower bound leaves room for the last root, a late veto and its replacement, and time to claim.
+* Requires `4 * (dispute_blocks + 32) <= claim_window <= max_campaign_length`. The lower bound leaves room for the last root, one late veto and its replacement, and time to claim. It does not cover longer delays (see Known limits).
 * Requires fewer than `max_campaigns` campaigns in state, an id that is not already present, canonical integers, and 32-byte `creator` and `target`.
 * `kind` is 1, 2 or 3, and `params` begins with `time_bps, fees_bps, min_balance, excluded addresses` (see Campaign terms). `time_bps` and `fees_bps` MUST be non-negative and sum to 10000, and `fees_bps` MUST be 0 unless `kind` is 1. The list has at most 16 addresses of 32 bytes each.
 * Receives `"c" + id` from the router and `"k" + id` from a coin at `creator`. `auth` MUST be 1: a signature is not accepted here.
@@ -283,13 +283,13 @@ leaf = tree_hash(["flpcr-claim-v1", distributor_id, campaign_id, puzzle_hash, cu
 
 **`reclaim` `[h, campaign_id, auth, auth_data]`**: the creator, a delegate the creator granted, or the admin.
 
-* Requires `h >= end + claim_window`, that no dispute is open, and that the pending root, if any, does not raise this campaign's total. A creator therefore cannot take back rewards that a root in its dispute window is about to give to holders.
+* Requires `h >= end + claim_window`, that no dispute is open, and that the pending root, if any, does not raise this campaign's total. A creator therefore cannot take back rewards that a root still in its dispute window is about to give to holders. This protection ends when that root becomes active, which can happen in the same spend (see Known limits).
 * Pays `budget - claimed` to the creator, whoever authorized it, and removes the campaign.
 * The message is `tree_hash(["flpcr-reclaim-v1", distributor_id, campaign_id])`.
 
 **`rotate` `[h, new_engine_ph, cancel]`**: the guardian, or the admin to cancel. With `cancel == 0`, receives `"r" + new_engine_ph` from the guardian and records a rotation effective at `h + 32 + rotate_delay`, replacing any earlier proposal. With `cancel == 1`, receives `"x" + new_engine_ph` from the admin and clears the pending rotation, which MUST name that key.
 
-**`delegate` `[h, owner, delegate, grant, insert, slot_info, auth, auth_data]`**: the owner. Grants (`grant == 1`) or revokes (`grant == 0`) a delegate, in a sorted list built like the claim list. Emits `RESERVE_FEE delegate_fee`, so spending the singleton through this action always has a cost. The message is `tree_hash(["flpcr-delegate-v2", distributor_id, owner, delegate, grant])`.
+**`delegate` `[h, owner, delegate, grant, insert, slot_info, auth, auth_data]`**: the owner. Grants (`grant == 1`) or revokes (`grant == 0`) a delegate, in a sorted list built like the claim list. The first grant for a pair creates its slot with `uses = 0`. Every later grant or revoke spends that slot and recreates it with `uses + 1`, so a pair that is revoked and granted again never returns to an earlier slot value. Emits `RESERVE_FEE delegate_fee`, so spending the singleton through this action always has a cost. The message is `tree_hash(["flpcr-delegate-v2", distributor_id, owner, delegate, grant])`.
 
 **`dispute` `[h, root_id, disputer_ph, bond_grandparent]`**: anyone who funds a bond. Requires a pending root with that id and no open dispute. Records the dispute, and the root cannot become active until it is resolved. See Dispute bond.
 
@@ -362,7 +362,13 @@ Scoring is off chain. To conform to this CHIP, an engine:
 * MUST list every eligible holder, whether or not they have ever claimed;
 * MUST be published, together with instructions for reproducing a root.
 
-For time-weighted scoring, let `B(u, x)` be the eligible balance of holder `u` in block `x`. The holder earns, for each block of the campaign, that block's emission multiplied by `B(u, x)` over the sum of all eligible balances. A block with no eligible holder credits no one, and its emission returns to the creator at reclaim.
+For time-weighted scoring:
+
+* The blocks of a campaign are the heights `x` with `start <= x < end`. A root that covers `[a, b)` credits those with `a <= x < b`.
+* `B(u, x)` is the eligible balance of holder `u` after all the transfers in block `x`. A coin counts from the block that creates it, and no longer counts in the block that spends it.
+* The emission of block `x` is `emittable(x + 1) - emittable(x)`, with `emittable` as defined under Campaign schedule and with the campaign's `budget`, which is the amount after the creation fee. The time-weighted part of it is `time_bps / 10000`.
+* In each block, holder `u` is credited that part multiplied by `B(u, x)` over the sum of all eligible balances in the block, as an exact fraction. A block with no eligible holder credits no one, and its emission returns to the creator at reclaim.
+* A holder's cumulative amount in a root is the sum of their credits from the campaign's `start` to the root's `end`, rounded down once. If an earlier active root credited a different split, later roots correct it from new emission, and the total of a campaign still never falls.
 
 Fee-weighted scoring for liquidity tokens, gates, boosts and collection ids are defined in the reference implementation's [specification](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/docs/SPEC.md) (section 6). An engine that supports them SHOULD follow it. An operator MUST NOT admit a campaign whose terms its engine does not support.
 
@@ -370,8 +376,8 @@ Fee-weighted scoring for liquidity tokens, gates, boosts and collection ids are 
 
 A puzzle hash alone does not show that a distributor is sound, because the launcher chooses its first state. Before showing a distributor to users, a wallet or an indexer SHOULD:
 
-1. rebuild `LEAVES_ROOT` from the published actions and the distributor's `Config`, and compare it with the chain;
-2. replay every spend from the launcher, starting from a state with no campaigns, no roots, `reserve = 0` and `initialized = 0`;
+1. rebuild the whole puzzle hash of the first singleton coin, and compare it with the chain. That covers the singleton layer, the action layer, the finalizer, `LEAVES_ROOT` from the published actions and the distributor's `Config`, and the first `State`. Checking `LEAVES_ROOT` alone is not enough, because the same actions can be combined with a finalizer that lets a solution name the reserve;
+2. replay every spend from the launcher, starting from a state with no campaigns, no roots, `reserve = 0` and `initialized = 0`, and compare each new singleton coin with the puzzle hash rebuilt from the new state and the parent of the new reserve coin;
 3. check that the reserve coin holds exactly `State.reserve`;
 4. accept a slot only if its parent is a known generation of the distributor, because anyone can create a coin with the same puzzle hash and hint.
 
@@ -484,6 +490,7 @@ The fee recipient gains from a rejected dispute, so it SHOULD NOT be a party tha
 
 * **If the operator stops,** holders keep what is in the last active root. Rewards released after that root are not credited, and return to the creator at reclaim.
 * **A reclaim ends claims.** Once the claim window has passed, the creator can take back everything unclaimed, including emission that no root ever covered. Operators MUST post the final root early enough for it to become active and be claimed, and interfaces SHOULD show the date from which a reclaim is possible.
+* **A late final root can leave no time to claim.** The claim window is counted from the campaign's `end` and not from the moment the final root becomes active. If late posting, repeated vetoes or slow disputes delay that root past `end + claim_window`, the spend that activates it can also reclaim the campaign, and holders lose whatever only that root made payable. A creator could cause such a delay by disputing the final root, at the cost of a bond, if the dispute is settled slowly. The puzzles of profile 1 do not prevent this. Creators SHOULD choose a claim window much longer than the minimum, disputes SHOULD be settled promptly, and an admin or an interface SHOULD NOT submit a reclaim until holders have had a full claim window since the final root became active. A later profile SHOULD count the window from that moment.
 * **An unresolved dispute blocks progress.** While a dispute is open, no root can be posted and no campaign can be reclaimed. If the guardian and the admin were both lost at that moment, holders could still claim from the active root, but the remainder would be locked. This is a further reason to make those roles recoverable.
 * **The bond is a fixed amount of XCH.** If its value rises, disputing becomes harder. If it falls, freezing roots becomes cheaper. Each rejected dispute still costs the disputer the whole bond.
 * **Dispute windows are short compared with human response times.** The check is only as good as the software watching it. Anyone with a stake in a campaign SHOULD be able to run a watcher that recomputes each pending root.
@@ -497,9 +504,9 @@ The fee recipient gains from a rejected dispute, so it SHOULD NOT be a party tha
 | A position held for a few blocks to collect rewards | Holdings are weighted by time |
 | A claim replayed or submitted by someone else | The leaf names the distributor and the cumulative amount, the slot records what was paid, and the payment goes to the leaf's address |
 | Two claim slots for one holder | A first claim spends the two neighbours that prove the key is absent |
-| A slot recreated with the same value in one spend, as CHIP-0050 warns | No slot value ever recurs: `claimed` and `uses` only rise, and links between slots only tighten |
+| A slot recreated with the same value in one spend, as CHIP-0050 warns | No slot value ever recurs: `claimed` rises with every claim, `uses` rises with every grant, revoke and use after the first grant, and links between slots only tighten |
 | A window shortened by an understated height | Every such deadline is counted from `h + 32` |
-| A creator reclaiming while the final root is in its window | `reclaim` is refused while a dispute is open or a pending root raises the campaign's total |
+| A creator reclaiming while the final root is in its window | `reclaim` is refused while a dispute is open or a pending root raises the campaign's total. A root that becomes active after the claim window has passed is not protected (see Known limits) |
 | A bond redirected, or reused against another root | The launcher's coin id commits to the destination, the refund address and the root |
 | Spending the singleton repeatedly to invalidate other bundles | Claims are bound to no generation. A delegation pays a fee, a dispute locks a bond, and the other actions need a role, or pay a holder at most once per root |
 | Copied NFT metadata | A collection is identified by the DID that minted it, never by metadata alone |
@@ -522,6 +529,15 @@ These live beside the reference implementation, in the public [`forge-campaign`]
 * The pinned tree hashes of every puzzle, including the upstream ones - [`pins.json`](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/contracts/pins.json)
 * The findings of the pre-testnet review - [`FINDINGS.md`](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/reviews/2026-10-19/FINDINGS.md)
 * License and third-party notices - [`LICENSE`](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/LICENSE), [`THIRD_PARTY_NOTICES.md`](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/THIRD_PARTY_NOTICES.md)
+
+## Revision History
+
+**Revision 2 (2026-12-22).** Text only; no puzzle changed. In response to the automated review on the pull request:
+
+* Known limits now states that a final root which becomes active after the claim window has passed can be reclaimed in the same spend. The core, `create`, `reclaim` and the threat table say the same.
+* `delegate` now states that every grant and revoke after the first raises `uses`.
+* Scoring now defines the block range, the moment at which a balance is read, the emission of a block and the rounding.
+* Verifying a distributor now covers the finalizer and the whole puzzle hash.
 
 ## Copyright
 
