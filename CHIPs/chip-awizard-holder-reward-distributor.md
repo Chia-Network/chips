@@ -376,11 +376,11 @@ For time-weighted scoring:
 2. Let `g(u) = min(N(u), -D(u))` for each holder with `D(u) < 0`, and 0 for the others. Let `P` be the sum of all `g(u)`, and `Q` the sum of `D(u)` over the holders with `D(u) > 0`. If `P > Q`, multiply every `g(u)` by `Q / P` and set `P = Q`.
 3. Add `N(u) - g(u)` to `A(u)`, and `g(u)` to `D(u)`. If `Q > 0`, also move `P * D(u) / Q` from `D(u)` to `A(u)` for each holder with `D(u) > 0`, using the `D(u)` of step 2.
 4. The holder's cumulative amount is `A(u)` rounded down, and the campaign's total is the sum of those amounts.
-5. If the root that became active lists other amounts, `A(u)` becomes the listed amount for each holder it lists, and returns to its value before step 3 for each holder it does not list. The difference moves to `D(u)`, so that `A(u) + D(u)` does not change.
+5. If the root that became active lists other amounts, `A(u)` becomes the listed amount, which is 0 for each holder it does not list. The difference moves to `D(u)`, so that `A(u) + D(u)` does not change.
 
-When every active root is the engine's, `D` stays 0 and this gives the sum above. New emission is the only source, so whatever is still owed when a campaign ends stays unpaid. No holder's amount and no campaign's total falls, and a total stays within `emittable(end)`.
+When every active root is the engine's, `D` stays 0 and this gives the sum above. New emission is the only source, so whatever is still owed when a campaign ends stays unpaid. No holder's amount and no campaign's total falls. A total stays within `emittable(end)`, because after step 5 the amounts `A(u)` add up to the total of a root that `post_root` accepted, and step 3 adds no more than the new emission.
 
-A root that lists less for a holder than an earlier active root did cannot be continued in this way. It SHOULD be vetoed or disputed. If it becomes active, the engine MUST NOT compute further roots from it.
+A root that lists less for a holder than an earlier active root did, or that leaves out a holder an earlier one listed, cannot be continued in this way. It SHOULD be vetoed or disputed. If it becomes active, the engine MUST NOT compute further roots from it.
 
 Fee-weighted scoring for liquidity tokens, gates, boosts and collection ids are defined in the reference implementation's [specification](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/docs/SPEC.md) (section 6). An engine that supports them SHOULD follow it. An operator MUST NOT admit a campaign whose terms its engine does not support.
 
@@ -543,6 +543,8 @@ These live beside the reference implementation, in the public [`forge-campaign`]
 * License and third-party notices - [`LICENSE`](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/LICENSE), [`THIRD_PARTY_NOTICES.md`](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/THIRD_PARTY_NOTICES.md)
 
 ## Revision History
+
+**Revision 4 (2026-12-22).** Text only; no puzzle changed. In the correction of a wrong root, a holder the root does not list now restarts from 0, with the difference still owed, so the next total cannot exceed the ceiling. Leaving out a holder that an earlier root listed is now named as a case that cannot be continued.
 
 **Revision 3 (2026-12-22).** Text only; no puzzle changed. Scoring now defines how later roots correct a root that became active with a wrong split.
 
