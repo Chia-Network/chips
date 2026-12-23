@@ -15,7 +15,7 @@ Superseded-By | -
 
 ## Abstract
 
-This CHIP describes a reward distributor whose recipients never stake, lock or deposit anything. Anyone the distributor admits may fund a **campaign**: a budget of XCH or one CAT, released at a constant rate between two block heights, for the holders of a target asset such as a CAT, an AMM's liquidity token or an NFT collection. Holders keep the asset in their own wallets. An off-chain engine reads past holdings from the chain, and an operator posts the result as a Merkle root of cumulative earnings. After a dispute window, during which a guardian can veto the root and anyone can contest it by locking a bond, each holder claims the difference between their cumulative earnings and what they have already taken. The distributor is a singleton built on CHIP-0050's action layer and slots. Its puzzles bound how much can leave and when: no root can release a campaign's budget faster than its schedule, no claim can be paid twice or redirected, and whatever is unclaimed can only return to the campaign's creator. The puzzles do not verify how a budget is split between holders. That rests on a reproducible calculation, the dispute window, and the parties who settle disputes, and this document says exactly how far that trust extends.
+This CHIP describes a reward distributor whose recipients never stake, lock or deposit anything. Anyone the distributor admits may fund a **campaign**: a budget of XCH or one CAT, released at a constant rate between two block heights, for the holders of a target asset such as a CAT, an AMM's liquidity token or an NFT collection. Holders keep the asset in their own wallets. An off-chain engine reads past holdings from the chain, and an operator posts the result as a Merkle root of cumulative earnings. After a dispute window, during which a guardian can veto the root and anyone can contest it by locking a bond, each holder claims the difference between their cumulative earnings and what they have already taken. The distributor is a singleton built on CHIP-0050's action layer and slots. Its puzzles bound how much can leave and when: no root can release a campaign's budget faster than its schedule, no claim can be paid twice or redirected, and whatever is unclaimed can only return to the campaign's creator, once holders have had a full claim window. The puzzles do not verify how a budget is split between holders. That rests on a reproducible calculation, the dispute window, and the parties who settle disputes, and this document says exactly how far that trust extends.
 
 ## Motivation
 
@@ -36,7 +36,7 @@ They fit less well when the asset has to stay useful. A staked liquidity token c
 
 **Why this is its own CHIP.** CHIP-0050 is a framework, and says that the applications built on it will have CHIPs of their own. This is one such application. [CHIP-0051](https://github.com/Chia-Network/chips/blob/main/CHIPs/chip-0051.md) is another, and the two keep different things on chain, so neither can be written as an addition to the other. **Rationale** compares them.
 
-**Feasibility.** The proposal needs no consensus change. The puzzles, a driver, an engine and a hosted service exist, are tested, and run on mainnet for holders of liquidity tokens (see Reference Implementation, which also states what has not been used there).
+**Feasibility.** The proposal needs no consensus change. The puzzles, a driver, an engine and a hosted service exist, are tested, and an earlier revision of the puzzles runs on mainnet for holders of liquidity tokens (see Reference Implementation, which also states what has not been used there).
 
 ## Backwards Compatibility
 
@@ -81,6 +81,10 @@ CHIP-0050 is a framework, and its reference implementation anticipates that appl
 **The creator consents by spending a coin.** Creating a campaign requires a message from a coin at the creator's address. Whoever builds the bundle therefore cannot name another party as the creator, who is the one to receive the remainder.
 
 **Slow, cancellable operator rotation.** The guardian can replace the operator key, but only after a delay longer than the dispute window, and the admin can cancel it in the meantime. The guardian cannot install a new operator and post a root in the same moment.
+
+**The claim window follows the last root that owes holders more.** A window counted only from the end of the campaign could pass before a delayed final root became claimable. The puzzle therefore also counts it from the moment such a root becomes claimable, and makes a campaign wait for the root that reaches its end. If that root never comes, a longer fixed period ends the wait, so a creator's remainder cannot be held forever.
+
+**A payment sent to the wrong place can be returned.** The reserve's address is an ordinary address, and someone will pay it by mistake. Anyone can send such a payment back to the wallet that made it. When the sender is not a plain wallet, the guardian can release the payment after a delay. Neither path can reach the reserve.
 
 **Heights, not timestamps.** Holdings change at block heights, and any party can recompute a root from the blocks alone. A schedule in heights gives one exact answer for each block.
 
@@ -127,7 +131,7 @@ A CHIP cannot be changed once it is final, and a distributor cannot be changed o
 4. refuse, on chain, a commitment that releases more of a budget than its schedule allows, or less than an earlier active one did;
 5. keep every commitment unclaimable for a period in which it can be stopped, by more than one party;
 6. pay only the address the commitment names, and only when that address, or a delegate it granted, authorizes the claim;
-7. return what is unclaimed only to the campaign's creator, and only after a claim period that is fixed when the campaign is created and counted from the campaign's end;
+7. return what is unclaimed only to the campaign's creator, and only after a claim period whose length is fixed when the campaign is created, counted from the campaign's end and, if later, from the moment the last commitment that owes its holders more became claimable;
 8. keep the identity of its reserve out of the reach of any solution;
 9. be scored by a published, deterministic method, from public inputs, so that anyone can recompute a commitment.
 
@@ -158,7 +162,7 @@ A wallet or an indexer recognizes a profile by rebuilding the distributor's puzz
 | Holder | An address that a root credits | the `puzzle_hash` of a claim leaf |
 | Operator | Computes and posts roots | `State.engine_ph` |
 | Router | Admits campaigns to this distributor | `Config.router_ph` |
-| Guardian | Vetoes pending roots, settles disputes, proposes a new operator | `Config.guardian_ph` |
+| Guardian | Vetoes pending roots, settles disputes, proposes a new operator, releases payments sent to the reserve's address by mistake | `Config.guardian_ph` |
 | Admin | Settles disputes, cancels a rotation, reclaims on behalf of a creator | `Config.admin_ph` |
 | Fee recipient | Receives the creation fee and forfeited bonds | `Config.dev_fee_ph` |
 
@@ -168,13 +172,14 @@ Every role is a puzzle hash, so any of them can be a single key, a multisig or a
 
 * **Distributor.** `singleton_top_layer_v1_1(action_layer(finalizer, LEAVES_ROOT, State))`. Its launcher id is the `distributor_id`.
 * **Reserve.** One coin with the puzzle `p2_delegated_by_singleton`, nonce 0, wrapped in the CAT layer when the reward is a CAT. It holds exactly `State.reserve`: what campaigns still owe.
+* **Stray.** Any other coin, of XCH or of a CAT, at the reserve's address. It is not part of the reserve and is never counted. `refund_stray` and `sweep_stray` release it.
 * **Claim slots.** CHIP-0050 slots with nonce 1, one for each campaign and holder that has claimed.
 * **Delegation slots.** CHIP-0050 slots with nonce 2, one for each owner and delegate.
 * **Bond.** At most one coin with the puzzle `p2_delegated_by_singleton`, nonce 3, holding `dispute_bond` mojos of XCH whatever the reward asset. It exists only while a dispute is open.
 
 A distributor pays one reward asset. Rewards in several assets use several distributors.
 
-`LEAVES_ROOT` is the Merkle root, in CHIP-0050's construction, of ten actions in this order: `init`, `create`, `post_root`, `veto`, `claim`, `reclaim`, `rotate`, `delegate`, `dispute`, `resolve`. Every action is curried with the same `Config`.
+`LEAVES_ROOT` is the Merkle root, in CHIP-0050's construction, of twelve actions in this order: `init`, `create`, `post_root`, `veto`, `claim`, `reclaim`, `rotate`, `delegate`, `dispute`, `resolve`, `refund_stray`, `sweep_stray`. Every action is curried with the same `Config`.
 
 A spend runs one or more actions, in order, and each receives the state the previous one returned. A spend that runs no action is refused: the action layer asserts that the list of actions is not empty. The singleton and the reserve therefore cannot be recreated without at least one action having been checked.
 
@@ -184,10 +189,10 @@ A spend runs one or more actions, in order, and each receives the state the prev
 Config   [distributor_id, reward_asset, fee_bps, dev_fee_ph, admin_ph, guardian_ph, router_ph,
           dispute_blocks, rotate_delay, delegate_fee, min_campaign_length, max_campaign_length,
           max_campaigns, slot_1st_curry_hash, delegation_slot_1st_curry_hash,
-          dispute_bond, bond_puzzle_hash, bond_launcher_hash]
+          dispute_bond, bond_puzzle_hash, bond_launcher_hash, reclaim_grace]
 
 State    [reserve, engine_ph, initialized, campaigns, active, pending, rotation, dispute]
-Campaign [id, creator, budget, start, end, claim_window, claimed, excluded]
+Campaign [id, creator, budget, start, end, claim_window, claimed, excluded, owed_since]
 Root     [root_id, start, end, root, totals, activates_at]
 Rotation [engine_ph, effective_at]
 Dispute  [root_id, disputer_ph, bond_parent]
@@ -200,6 +205,7 @@ DelegationSlot (key . (active . (uses . (left . right)))) key = tree_hash((owner
 * `active`, `pending`, `rotation` and `dispute` are nil when absent.
 * `totals` is a list of `(campaign_id . total)` pairs in strictly ascending order of id.
 * `excluded` is the tree hash of the campaign's list of excluded addresses.
+* `owed_since` is the height at which the last root that owed the campaign's holders more became claimable, or 0 before there is one.
 
 Constants: `HEIGHT_WINDOW = 32`, `MAX_EXCLUDED = 16`, and `BURN_PUZZLE_HASH`, which is `0xdead` padded with leading zeros to 32 bytes.
 
@@ -216,11 +222,15 @@ As in CHIP-0050, an action tags a condition with `-42` to have the reserve emit 
 Every action's solution begins with a height `h`. The first action of a spend:
 
 1. asserts `h > 0`, and emits `ASSERT_HEIGHT_ABSOLUTE h` and `ASSERT_BEFORE_HEIGHT_ABSOLUTE h + 32`;
-2. makes the pending root active, if `h >= pending.activates_at` and no dispute is open;
+2. makes the pending root active, if `h >= pending.activates_at` and no dispute is open, and sets `owed_since` to that root's `activates_at` for every campaign the root **owes more** (defined below);
 3. adopts the pending rotation, if `h >= rotation.effective_at`;
 4. stores `h` in the ephemeral state.
 
 Every later action in the same spend MUST name the same `h`.
+
+A root **covers** a campaign when the root's `end` is at or after the campaign's `end`. A new root **owes more** to a campaign when it raises the campaign's total above the one in the active root, or when it covers the campaign and the active root does not. A campaign missing from a root, or no active root at all, counts as a total of 0.
+
+`owed_since` is the root's `activates_at` and not `h`. From that height any holder's claim makes the root active, so nobody has to spend the singleton to start the window, and nobody can move it by waiting.
 
 Because `h` can trail the block that includes the spend by up to 31 blocks, every deadline that protects another party is counted from `h + 32`. Understating `h` can then never shorten it.
 
@@ -238,7 +248,7 @@ emittable(height) = budget * (clamp(height, start, end) - start) / (end - start)
 
 Unless noted otherwise, "receives a message from X" is a CHIP-0025 `RECEIVE_MESSAGE` in mode 23: the sender is identified by puzzle hash X, and the receiver by the current singleton coin's id.
 
-**`init` `[h]`**: anyone, once. Requires `initialized == 0`, `rotate_delay > dispute_blocks`, `delegate_fee >= 0`, `dispute_bond > 0`, and 32-byte values for `bond_puzzle_hash`, `bond_launcher_hash`, `admin_ph` and `dev_fee_ph`. Creates the two sentinel slots of each sorted list, with keys of 32 `0x00` bytes and 32 `0xff` bytes, and sets `initialized = 1`.
+**`init` `[h]`**: anyone, once. Requires `initialized == 0`, `min_campaign_length > 0`, `dispute_blocks > 0`, `rotate_delay > dispute_blocks`, `delegate_fee >= 0`, `dispute_bond > 0`, `reclaim_grace >= 4 * (dispute_blocks + 32)`, and 32-byte values for `bond_puzzle_hash`, `bond_launcher_hash`, `admin_ph` and `dev_fee_ph`. Creates the two sentinel slots of each sorted list, with keys of 32 `0x00` bytes and 32 `0xff` bytes, and sets `initialized = 1`.
 
 **`create` `[h, creator, amount, start, end, kind, target, params, nonce, claim_window, auth]`**: the router and the creator together.
 
@@ -246,12 +256,12 @@ Unless noted otherwise, "receives a message from X" is a CHIP-0025 `RECEIVE_MESS
 * The campaign id commits to every term:
 
 ```
-id = tree_hash(["flpcr-campaign-v1", distributor_id, creator, reward_asset, amount, start, end, kind,
+id = tree_hash(["flpcr-campaign-v2", distributor_id, creator, reward_asset, amount, start, end, kind,
                 target, tree_hash(params), nonce, fee_bps, claim_window])
 ```
 
 * Requires `h + 32 <= start <= h + max_campaign_length`, and a length `end - start` between `min_campaign_length` and `max_campaign_length`.
-* Requires `4 * (dispute_blocks + 32) <= claim_window <= max_campaign_length`. The lower bound leaves room for the last root, one late veto and its replacement, and time to claim. It does not cover longer delays (see Known limits).
+* Requires `4 * (dispute_blocks + 32) <= claim_window <= max_campaign_length`. The lower bound leaves room for the last root, one late veto and its replacement, and time to claim. Longer delays extend the window (see `reclaim`).
 * Requires fewer than `max_campaigns` campaigns in state, an id that is not already present, canonical integers, and 32-byte `creator` and `target`.
 * `kind` is 1, 2 or 3, and `params` begins with `time_bps, fees_bps, min_balance, excluded addresses` (see Campaign terms). `time_bps` and `fees_bps` MUST be non-negative and sum to 10000, and `fees_bps` MUST be 0 unless `kind` is 1. The list has at most 16 addresses of 32 bytes each.
 * Receives `"c" + id` from the router and `"k" + id` from a coin at `creator`. `auth` MUST be 1: a signature is not accepted here.
@@ -262,6 +272,9 @@ id = tree_hash(["flpcr-campaign-v1", distributor_id, creator, reward_asset, amou
 * Requires that no root is pending, `start < end <= h`, and a 32-byte `root`.
 * The first root has `root_id == 1`. Each later root has the active root's id plus one, and starts at the height where the active root ended, so roots cover time without gaps or overlaps.
 * Each `(id . total)` MUST name a campaign in state, MUST NOT be below that campaign's total in the active root, and MUST NOT exceed `emittable(end)`. A campaign that is still in state and was listed in the active root MUST be listed again.
+* Every campaign in state whose `end` is at or before the root's `end` MUST be listed, with a total of 0 if nobody earned. A campaign therefore cannot be closed by leaving it out.
+* Once the active root covers a campaign, every later root MUST repeat its total unchanged.
+* From `h >= campaign.end + claim_window`, a root MUST cover the campaign. An operator therefore cannot keep a creator waiting by raising a total a little at a time and never reaching the end.
 * Receives `"p" + tree_hash([root_id, start, end, root, totals, manifest_hash])` from the operator.
 * Sets `pending`, with `activates_at = h + 32 + dispute_blocks`.
 
@@ -283,7 +296,12 @@ leaf = tree_hash(["flpcr-claim-v1", distributor_id, campaign_id, puzzle_hash, cu
 
 **`reclaim` `[h, campaign_id, auth, auth_data]`**: the creator, a delegate the creator granted, or the admin.
 
-* Requires `h >= end + claim_window`, that no dispute is open, and that the pending root, if any, does not raise this campaign's total. A creator therefore cannot take back rewards that a root still in its dispute window is about to give to holders. This protection ends when that root becomes active, which can happen in the same spend (see Known limits).
+* Requires all of the following:
+    * `h >= end + claim_window`;
+    * `h >= owed_since + claim_window`, so holders have had a full claim window since the last root that owed them more became claimable;
+    * the active root covers the campaign, or `h >= end + claim_window + reclaim_grace`. The second case is for an operator that has stopped;
+    * no dispute is open, and the pending root, if any, does not owe this campaign more.
+* The prologue runs first, so a root made active by the same spend has already set `owed_since`, and a reclaim cannot take what that root has just made payable.
 * Pays `budget - claimed` to the creator, whoever authorized it, and removes the campaign.
 * The message is `tree_hash(["flpcr-reclaim-v1", distributor_id, campaign_id])`.
 
@@ -297,6 +315,21 @@ leaf = tree_hash(["flpcr-claim-v1", distributor_id, campaign_id, puzzle_hash, cu
 
 * `upheld == 1`: the pending root is revoked and the bond is returned to `disputer_ph`.
 * `upheld == 0`: the bond is paid to the fee recipient, and the root's window restarts at `h + 32 + dispute_blocks`.
+
+**`refund_stray` `[h, asset, grandparent, sender_key, parent_amount, amount]`**: anyone. Returns a stray to the wallet that sent it.
+
+* `asset` is nil for XCH, or a CAT's asset id. It need not be the distributor's reward asset.
+* The recipient is the standard puzzle hash of the synthetic key `sender_key`. The action derives the coin id of the stray's parent from `grandparent`, that puzzle (inside the CAT layer for a CAT) and `parent_amount`, and the stray's coin id from the parent, the reserve's address and `amount`. A payment made by any other puzzle has a different id, and cannot be refunded in this way. That excludes an offer's settlement coin, from which anyone could take the refund, and a singleton, where the refund would be lost.
+* The stray pays the whole amount to the recipient, hinted, and asserts that it is at least one block old. State does not change. Emits `RESERVE_FEE delegate_fee`, for the reason given under `delegate`.
+
+**`sweep_stray` `[h, asset, grandparent, parent_full_ph, parent_amount, amount, campaign_id]`**: the guardian.
+
+* The recipient is the guardian's address when `campaign_id` is nil, and otherwise the creator of that campaign, which MUST be in state.
+* `parent_full_ph` MUST NOT be the reserve's address for that asset. The coin ids are derived as in `refund_stray`.
+* The stray pays the whole amount to the recipient, hinted, and asserts that it is at least `reclaim_grace` blocks old. State does not change.
+* Receives `"t" + tree_hash(["flpcr-stray-sweep-v1", distributor_id, stray_id, recipient])` from the guardian, in mode 16. It names no singleton coin, so an approval by several signers does not expire when someone else spends the singleton. It names a coin, which can be spent only once.
+
+Both actions release a stray by sending it, in mode 23, the tree hash of the one delegated puzzle that makes this payment. They derive the reserve's address from `distributor_id`. Two things keep them away from the reserve. The current reserve is always spent in the same bundle with the finalizer's message, and a coin runs one delegated puzzle, so a second message to it is never received and the bundle is invalid. A reserve created in the same bundle is refused because its parent was at the reserve's address, and also because it is too young.
 
 ### Authorization by an address
 
@@ -319,7 +352,7 @@ Using a delegate spends the owner's delegation slot and recreates it with `uses 
 
 ### Dispute bond
 
-The disputer spends a coin of their own that creates a **bond launcher** holding exactly `dispute_bond` mojos of XCH. The launcher is a puzzle curried with `bond_puzzle_hash`, `distributor_id`, `disputer_ph` and the Merkle root being disputed. The `dispute` action receives the coin id of the disputer's coin, derives the launcher's coin id from it and from those values, and sends that coin, in mode 23, the message:
+The disputer spends a coin of their own that creates a **bond launcher** holding exactly `dispute_bond` mojos of XCH. The launcher is a puzzle curried with `bond_puzzle_hash`, `distributor_id`, `disputer_ph` and `tree_hash((root_id . root))` of the root being disputed. Two roots can have the same Merkle root, when the later one only closes a campaign, so the id is part of it. The `dispute` action receives the coin id of the disputer's coin, derives the launcher's coin id from it and from those values, and sends that coin, in mode 23, the message:
 
 ```
 "flpcr-bond-v1" + tree_hash([bond_puzzle_hash, dispute_bond, distributor_id])
@@ -358,7 +391,8 @@ Scoring is off chain. To conform to this CHIP, an engine:
 * MUST compute shares only from chain data below the root's `end` (including files whose hash is on chain), the campaign's committed terms, and any other input whose hash the manifest commits;
 * MUST be deterministic, use exact arithmetic, and round only when it takes the floor of a holder's cumulative amount, so that two implementations produce the same root;
 * MUST weight holdings by the time they were held and never by a single snapshot, so that a position held briefly earns only in proportion to that time;
-* MUST credit nothing to the burn address, to excluded addresses, or to coins in transit, such as offer settlement coins;
+* MUST credit nothing to the burn address, to excluded addresses, or to coins in transit, such as offer settlement coins. For kinds 2 and 3 it MUST treat every address whose first 20 bytes are all `0x00` or all `0xff` as a burn address: no puzzle is known for such an address, and holders share the rewards without it;
+* MUST NOT compute a root while it cannot account for every holder. For a CAT that was issued once, by a TAIL that ties the asset id to a single coin, the unspent coins found MUST add up to the amount issued;
 * MUST list every eligible holder, whether or not they have ever claimed;
 * MUST be published, together with instructions for reproducing a root.
 
@@ -384,7 +418,7 @@ Step 5 applies to every holder, including one the root scored correctly. The par
 
 A root that lists less for a holder than an earlier active root did, or that leaves out a holder an earlier one listed, cannot be continued in this way. It SHOULD be vetoed or disputed. If it becomes active, the engine MUST NOT compute further roots from it.
 
-Fee-weighted scoring for liquidity tokens, gates, boosts and collection ids are defined in the reference implementation's [specification](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/docs/SPEC.md) (section 6). An engine that supports them SHOULD follow it. An operator MUST NOT admit a campaign whose terms its engine does not support.
+Fee-weighted scoring for liquidity tokens, gates, boosts and collection ids are defined in the reference implementation's [specification](https://github.com/awizardxch/forge-campaign/blob/a0903b023421d030c554d34b1458f65394e0bf8c/docs/SPEC.md) (section 6). An engine that supports them SHOULD follow it. An operator MUST NOT admit a campaign whose terms its engine does not support.
 
 ### Verifying a distributor
 
@@ -397,55 +431,60 @@ A puzzle hash alone does not show that a distributor is sound, because the launc
 
 ## Test Cases
 
-The reference implementation's [test suite](https://github.com/awizardxch/forge-campaign/tree/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/tests) has more than 700 tests. The tests of the puzzles run the compiled puzzles in the chia-wallet-sdk simulator, for both XCH and CAT rewards. They cover:
+The reference implementation's [test suite](https://github.com/awizardxch/forge-campaign/tree/a0903b023421d030c554d34b1458f65394e0bf8c/tests) has more than 1,300 tests. The tests of the puzzles run the compiled puzzles in the chia-wallet-sdk simulator, for both XCH and CAT rewards. They cover:
 
 * every action, accepted with valid input and refused with each kind of invalid input;
 * the emission ceiling, the sequence of roots, and campaigns dropped from a root;
 * claims with a forged amount, another holder's proof, a duplicate slot, a replayed authorization or an ungranted delegate;
-* the dispute window at the most understated height, early reclaims, and reclaims during a dispute;
+* the dispute window at the most understated height, early reclaims, reclaims during a dispute, and reclaims around a final root that arrives late or never;
+* refunds and sweeps of strays, and attempts to use them against the current, the next and the first reserve;
 * unfunded, underfunded and redirected bonds, and both outcomes of a dispute;
 * a randomized comparison between the puzzles and an independent model of the same rules in Python.
 
 A mutation script removes each assertion and each emitted guard condition in turn, and checks that a test fails.
 
-[Reference vectors](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/fixtures/vectors.json) for campaign ids and claim leaves are provided for other implementations.
+[Reference vectors](https://github.com/awizardxch/forge-campaign/blob/a0903b023421d030c554d34b1458f65394e0bf8c/fixtures/vectors_v2.json) for campaign ids and claim leaves are provided for other implementations.
 
-**Cost.** In a simulator run, 1,000 holders each made a first claim by signature. They were paid exactly, in 10 bundles, at an average cost of about 41 million per claim.
+**Cost.** In a simulator run with the previous revision of the puzzles, 1,000 holders each made a first claim by signature. They were paid exactly, in 10 bundles, at an average cost of about 41 million per claim.
 
 ## Reference Implementation
 
-The reference implementation is [awizardxch/forge-campaign](https://github.com/awizardxch/forge-campaign/tree/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752). It is written in Rue 0.8.4 and contains the [puzzles](https://github.com/awizardxch/forge-campaign/tree/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/contracts/puzzles/flpcr), a Python driver based on chia-wallet-sdk, the scoring engine, and a service that posts roots and batches claims. Its name for the system is FLPCR, which is why the message prefixes begin with `flpcr`. These prefixes are part of the puzzles, and other implementations of the same puzzles MUST use them.
+The reference implementation is [awizardxch/forge-campaign](https://github.com/awizardxch/forge-campaign/tree/a0903b023421d030c554d34b1458f65394e0bf8c). It is written in Rue 0.8.4 and contains the [puzzles](https://github.com/awizardxch/forge-campaign/tree/a0903b023421d030c554d34b1458f65394e0bf8c/contracts/puzzles/flpcr_v2), a Python driver based on chia-wallet-sdk, the scoring engine, and a service that posts roots and batches claims. Its name for the system is FLPCR, which is why the message prefixes begin with `flpcr`. These prefixes are part of the puzzles, and other implementations of the same puzzles MUST use them.
 
 The upstream puzzles come from [Yakuhito/slot-machine](https://github.com/Yakuhito/slot-machine/tree/2d37ba1014e14220c26a0541b5d3199f9d15ec21) at the commit CHIP-0050 references, and the build fails if their tree hashes change. The files used are identical to those in [the last commit of that repository under the MIT License](https://github.com/Yakuhito/slot-machine/tree/312c423d617438f0b09e1a341b890435f4b029af). The reference implementation is under the MIT License, so anyone may use it. The tree hashes of the puzzles of profile 1, before currying, are:
 
 | Puzzle | Tree hash |
 |:---|:---|
-| `init` | `35e27f0adc9f8936ca13f3665e93fdc45c9ee49465f6af2218a50719fba07f1c` |
-| `create` | `d2b66d652d1f9f2e3974b9525c52f7d2882e8cbde8376666b31ec53383ec250a` |
-| `post_root` | `68778cba8878ca278f30c62e0b913dce7236601cd0addcd1109a4fe5fc4a9c9f` |
-| `veto` | `5118a3bf2155fca153a29053dde4248e9366fb6e907f16dbd646d8e4203fca89` |
-| `claim` | `f48ae62d5204802e6eecc4cd1213e4463f4ddd7cf79b332e54d76ac8be8956ca` |
-| `reclaim` | `b8e4e9335443fdf4e2dd3cd7069c91810be1cec744172f24c51db3cb5b2d4245` |
-| `rotate` | `18e8284c309d9800bb0bad9ceab1f423af7db2bd9ae1927b19e32ca893d61066` |
-| `delegate` | `2602eb9d9cc0cbdccfdc12dc6625f1a57356688719b3508f0396f53467729edb` |
-| `dispute` | `3716c72c54092e0d4c4bcd999d4b5eb742e6729f70a895cb4f24725242bcdf09` |
-| `resolve` | `a816e0862b837d11cd83aee42abaa36d30d2fb75e13130c3c3ddb4a0c71d3839` |
+| `init` | `497d53fcf69752af8293ff26f9900bb03fd4daa91e9938e020c357d6e8a7fb8a` |
+| `create` | `cc7dc8b37d22ba458eb9989967048cf663f92f62b1ff5447731e07b4752e59c5` |
+| `post_root` | `b6c157939986e5971623387ce9a7244fd27ae09f5af9ef8ca9d2a557f4d7ff79` |
+| `veto` | `0b1f51295aedd8424189f76cb485d7aecdcf264d74762274f265cfc8990cc92a` |
+| `claim` | `a73fa71f3e75f818030531bc88cb512761276f0b46e2ca675663f6f254e59610` |
+| `reclaim` | `651cb09c48decba581ceac34ba367c1917afe3c5f41edf87b2d28ae28f5678f9` |
+| `rotate` | `6aad9ebf400ef1b8184db4a642b606eaa1b5c8ef68803361234b399768a98df0` |
+| `delegate` | `3411afe07cb714d28fee677adf4a1874d9044e05fdc54e9110864507bf551a0d` |
+| `dispute` | `2aa481c8b17a321ef09385d54a2643a44c75aa9054dbaf6bd08bdb6e2f572f0a` |
+| `resolve` | `cd475ec5c87497c6ecbee0098e6cb8557d8f82dcda6786e728ac17fe42ef8a1a` |
+| `refund_stray` | `3485240aa7413daa800f4ac15660da1139a26dea9d75f0fd8e89c251efc4e7c7` |
+| `sweep_stray` | `011379bb38f4d7aabea75de4a2501a438c20238736f1be053afaa06ffa96bbaf` |
 | `bond_launcher` | `e2bcdd66695ee02bfdf4059718a22506a872b47bf4a1fea5d1966cccc582e13a` |
 | `pinned_reserve_finalizer` | `7dffc07a066b52d8a0e25c3255e47c2794110fbea0f1ca5b7adc0931a0bc226d` |
+
+The bond launcher and the finalizer are the same as in the revision described before Revision 6. The twelve actions are new builds: they share the configuration, the state and the prologue, so a change to one of these changes all of their hashes.
 
 ### Deployment at the time of writing
 
 This section records one deployment on 2026-12-22. It is an example and not part of the specification.
 
-The implementation has run on mainnet since November 2026, including campaigns for holders of liquidity tokens from [Forge](https://github.com/Chia-Network/chips/pull/217) pools. On 2026-12-22, nine distributors held 14 campaigns. Forge is one user of this proposal and not a requirement of it.
+The implementation has run on mainnet since November 2026, including campaigns for holders of liquidity tokens from [Forge](https://github.com/Chia-Network/chips/pull/217) pools. On 2026-12-22, nine distributors held 14 campaigns. All nine run the previous revision of the puzzles, which has ten actions and counts the claim window only from the campaign's end. They keep it, because a distributor cannot be changed, and they are not distributors of profile 1 as defined here. The puzzles of profile 1 have not been used on mainnet. On testnet11, all twelve of their actions have run on chain. Forge is one user of this proposal and not a requirement of it.
 
-The puzzles accept all three kinds of campaign. The hosted service has used them to different extents:
+The puzzles accept all three kinds of campaign. The implementation has used them to different extents:
 
-| `kind` | Status on 2026-12-22 |
+| `kind` | Status on 2026-12-23 |
 |:---|:---|
 | 1, liquidity token | In use on mainnet. All 14 campaigns are of this kind |
-| 2, CAT | The puzzles and the engine support it. The service does not yet read the holders of an arbitrary CAT, so its router does not admit these campaigns |
-| 3, NFT collection | Run on testnet11. The mainnet router does not admit it yet |
+| 2, CAT | Run on testnet11 on 2026-12-23 with the puzzles of profile 1, for a CAT that was issued once. The mainnet router does not admit these campaigns yet |
+| 3, NFT collection | Run on testnet11 on 2026-12-23 with the puzzles of profile 1. The mainnet router does not admit these campaigns yet |
 
 Its parameters on mainnet are:
 
@@ -458,6 +497,7 @@ Its parameters on mainnet are:
 | `dispute_bond` | 110 XCH |
 | Campaign length | 77 to 1,681,920 blocks (about 24 minutes to 365 days) |
 | `max_campaigns` | 32 |
+| `reclaim_grace` | 138,240 (about 30 days), for distributors of profile 1. The nine above have no such field |
 
 Its admin and its fee recipient are the same address, a multisig, which does not follow the recommendation under Security that a party settling disputes should not gain from them.
 
@@ -472,6 +512,7 @@ Its admin and its fee recipient are the same address, a multisig, which does not
 * *The reserve is never named by a solution.* Its identity follows from the singleton's own puzzle hash.
 * *A payment has one possible destination.* The claim leaf fixes the address, and whoever submits the claim cannot change it.
 * *Terms are immutable.* A campaign's terms and a distributor's configuration cannot be changed after they are set.
+* *A late root cannot be reclaimed.* The claim window restarts when a root that owes holders more becomes claimable.
 * *Deadlines count from the latest possible height.* An understated height cannot shorten a period that protects someone else.
 
 ### What the puzzles enforce
@@ -481,6 +522,8 @@ Its admin and its fee recipient are the same address, a multisig, which does not
 * Funds leave the reserve in three ways only: to a holder in an active root, to the campaign's creator, or to the fee recipient as the creation fee.
 * A root cannot become active before its dispute window ends, or while it is disputed.
 * A posted total never falls, and a campaign still in state cannot be dropped.
+* A creator cannot reclaim before holders have had a full claim window since the last root that owed them more became claimable, however late that root was.
+* A payment sent to the reserve's address can go only to the wallet that sent it or, after `reclaim_grace` blocks and with the guardian's approval, to the guardian or to a campaign's creator.
 * If every operating party disappears, the active root stays claimable until each campaign is reclaimed.
 
 ### What they do not enforce
@@ -492,7 +535,7 @@ Its admin and its fee recipient are the same address, a multisig, which does not
 | Party | If its key is stolen or misused | Limit |
 |:---|:---|:---|
 | Operator | Posts a wrong split, or stops posting | Emission ceiling, veto, disputes |
-| Guardian | Vetoes every root, settles a dispute wrongly, or proposes a hostile operator | Moves no reserve funds; the admin can cancel the rotation |
+| Guardian | Vetoes every root, settles a dispute wrongly, proposes a hostile operator, or keeps a payment sent to the reserve's address by mistake | Moves no reserve funds; the admin can cancel the rotation; a stray waits `reclaim_grace` blocks, during which anyone can refund one that a standard wallet sent |
 | Admin | Settles a dispute wrongly, or reclaims a campaign as soon as its window allows | A reclaim pays only the creator |
 | Router | Admits unwanted campaigns, or refuses wanted ones | Cannot touch funds, or name a creator who has not consented |
 
@@ -502,14 +545,15 @@ The fee recipient gains from a rejected dispute, so it SHOULD NOT be a party tha
 
 ### Known limits
 
-* **If the operator stops,** holders keep what is in the last active root. Rewards released after that root are not credited, and return to the creator at reclaim.
-* **A reclaim ends claims.** Once the claim window has passed, the creator can take back everything unclaimed, including emission that no root ever covered. Operators MUST post the final root early enough for it to become active and be claimed, and interfaces SHOULD show the date from which a reclaim is possible.
-* **A late final root can leave no time to claim.** The claim window is counted from the campaign's `end` and not from the moment the final root becomes active. If late posting, repeated vetoes or slow disputes delay that root past `end + claim_window`, the spend that activates it can also reclaim the campaign, and holders lose whatever only that root made payable. A creator could cause such a delay by disputing the final root, at the cost of a bond, if the dispute is settled slowly. The puzzles of profile 1 do not prevent this. Creators SHOULD choose a claim window much longer than the minimum, disputes SHOULD be settled promptly, and an admin or an interface SHOULD NOT submit a reclaim until holders have had a full claim window since the final root became active. A later profile SHOULD count the window from that moment.
+* **If the operator stops,** holders keep what is in the last active root. Rewards released after that root are not credited, and return to the creator at reclaim, which then has to wait `reclaim_grace` blocks longer.
+* **A reclaim ends claims.** Once it is allowed, the creator can take back everything unclaimed. Interfaces SHOULD show the date from which a reclaim is possible, and SHOULD update it when a later root moves it.
+* **A creator may wait longer than the claim window.** Every delay of the final root delays the reclaim. The rules of `post_root` and `reclaim_grace` bound what an operator can do alone. Repeated vetoes, or a dispute that is not settled, can still hold a campaign open.
+* **An operator that returns very late may be too late.** If no root covers a campaign for `claim_window + reclaim_grace` blocks after its end, the creator can reclaim it, unless a root that owes its holders more is pending or has been claimable for less than a full claim window.
 * **An unresolved dispute blocks progress.** While a dispute is open, no root can be posted and no campaign can be reclaimed. If the guardian and the admin were both lost at that moment, holders could still claim from the active root, but the remainder would be locked. This is a further reason to make those roles recoverable.
 * **The bond is a fixed amount of XCH.** If its value rises, disputing becomes harder. If it falls, freezing roots becomes cheaper. Each rejected dispute still costs the disputer the whole bond.
 * **Dispute windows are short compared with human response times.** The check is only as good as the software watching it. Anyone with a stake in a campaign SHOULD be able to run a watcher that recomputes each pending root.
 * **Revocable CATs are outside profile 1.** The reserve and every payment use the plain CAT layer, without the revocation layer of CHIP-0038. A distributor MUST NOT be offered for a reward asset whose coins carry that layer.
-* **A payment sent straight to the reserve's address is lost.** The singleton controls only the one coin it knows as its reserve. A coin that anyone else creates at the same puzzle hash is never counted, and no action can spend it. The same holds for the bond's address. The reserve grows only through `create`.
+* **A payment sent straight to the reserve's address is not a deposit.** It credits no one and never joins the reserve, which grows only through `create`. A standard wallet's payment can be refunded by anyone. Any other payment, such as one from an offer, a vault or a singleton, waits `reclaim_grace` blocks and then depends on the guardian. A revocable CAT sent there cannot be released, and neither can a coin sent to the bond's address.
 * **The number of campaigns is limited** by `max_campaigns`, because they are held in state. The admin can reclaim a finished campaign for its creator, so an abandoned one does not hold its place forever.
 
 ### Threats and mitigations
@@ -521,15 +565,17 @@ The fee recipient gains from a rejected dispute, so it SHOULD NOT be a party tha
 | Two claim slots for one holder | A first claim spends the two neighbours that prove the key is absent |
 | A slot recreated with the same value in one spend, as CHIP-0050 warns | No slot value ever recurs: `claimed` rises with every claim, `uses` rises with every grant, revoke and use after the first grant, and links between slots only tighten |
 | A window shortened by an understated height | Every such deadline is counted from `h + 32` |
-| A creator reclaiming while the final root is in its window | `reclaim` is refused while a dispute is open or a pending root raises the campaign's total. A root that becomes active after the claim window has passed is not protected (see Known limits) |
+| A creator reclaiming while the final root is in its window | `reclaim` is refused while a dispute is open or a pending root raises the campaign's total. A root that becomes active after the claim window has passed starts a new one |
 | A bond redirected, or reused against another root | The launcher's coin id commits to the destination, the refund address and the root |
 | Spending the singleton repeatedly to invalidate other bundles | Claims are bound to no generation. A delegation pays a fee, a dispute locks a bond, and the other actions need a role, or pay a holder at most once per root |
+| An operator keeping a finished campaign open to hold its remainder | A root posted after the claim window must reach the campaign's end, and the total is then final |
+| Using the release of a stray to take or freeze the reserve | The reserve cannot receive a second message, and a coin whose parent was at the reserve's address, or that is too young, is refused |
 | Copied NFT metadata | A collection is identified by the DID that minted it, never by metadata alone |
 
 ### Guidance for implementers
 
 * Never offer a holder a claim from a root that is still pending.
-* Never show the reserve's address as somewhere to pay. A sponsor who wants to add funds creates another campaign.
+* Never show the reserve's address as somewhere to pay, even though a mistaken payment can often be returned. A sponsor who wants to add funds creates another campaign.
 * Before signing, rebuild the campaign id or the claim leaf from what the user sees. Do not sign a hash supplied by a server.
 * Do not put two payments of the same amount to the same address in one singleton spend, because they would create the same coin twice.
 * An action added to these puzzles makes a new profile, and needs its own review.
@@ -538,15 +584,23 @@ The fee recipient gains from a rejected dispute, so it SHOULD NOT be a party tha
 
 These live beside the reference implementation, in the public [`forge-campaign`](https://github.com/awizardxch/forge-campaign) repository. The links are pinned to the commit this text describes.
 
-* Full specification of the reference implementation, including scoring and the trust model - [`SPEC.md`](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/docs/SPEC.md)
-* The puzzles as built: types, and the rules of every action - [`PUZZLES.md`](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/docs/PUZZLES.md)
-* The HTTP interface of the reference service - [`API.md`](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/docs/API.md)
-* Reference vectors for campaign ids and claim leaves - [`vectors.json`](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/fixtures/vectors.json)
-* The pinned tree hashes of every puzzle, including the upstream ones - [`pins.json`](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/contracts/pins.json)
-* The findings of the pre-testnet review - [`FINDINGS.md`](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/reviews/2026-10-19/FINDINGS.md)
-* License and third-party notices - [`LICENSE`](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/LICENSE), [`THIRD_PARTY_NOTICES.md`](https://github.com/awizardxch/forge-campaign/blob/eb411ecc902ae29f3dc46a0e66a3a0bb4608c752/THIRD_PARTY_NOTICES.md)
+* Full specification of the reference implementation, including scoring and the trust model - [`SPEC.md`](https://github.com/awizardxch/forge-campaign/blob/a0903b023421d030c554d34b1458f65394e0bf8c/docs/SPEC.md)
+* The puzzles as built: types, and the rules of every action - [`PUZZLES.md`](https://github.com/awizardxch/forge-campaign/blob/a0903b023421d030c554d34b1458f65394e0bf8c/docs/PUZZLES.md)
+* The HTTP interface of the reference service - [`API.md`](https://github.com/awizardxch/forge-campaign/blob/a0903b023421d030c554d34b1458f65394e0bf8c/docs/API.md)
+* Reference vectors for campaign ids and claim leaves - [`vectors_v2.json`](https://github.com/awizardxch/forge-campaign/blob/a0903b023421d030c554d34b1458f65394e0bf8c/fixtures/vectors_v2.json)
+* The pinned tree hashes of every puzzle, including the upstream ones - [`pins.json`](https://github.com/awizardxch/forge-campaign/blob/a0903b023421d030c554d34b1458f65394e0bf8c/contracts/pins.json)
+* The findings of the pre-testnet review - [`FINDINGS.md`](https://github.com/awizardxch/forge-campaign/blob/a0903b023421d030c554d34b1458f65394e0bf8c/reviews/2026-10-19/FINDINGS.md)
+* License and third-party notices - [`LICENSE`](https://github.com/awizardxch/forge-campaign/blob/a0903b023421d030c554d34b1458f65394e0bf8c/LICENSE), [`THIRD_PARTY_NOTICES.md`](https://github.com/awizardxch/forge-campaign/blob/a0903b023421d030c554d34b1458f65394e0bf8c/THIRD_PARTY_NOTICES.md)
 
 ## Revision History
+
+**Revision 6 (2026-12-23).** The puzzles of profile 1 changed, before any distributor of this profile was launched on mainnet:
+
+* The claim window now also counts from the moment the last root that owes holders more becomes claimable, and a campaign waits for the root that reaches its end. This removes the known limit on late final roots described in Revision 2. `Config` gains `reclaim_grace`, `Campaign` gains `owed_since`, `post_root` has new rules, and the campaign id has a new version prefix.
+* Two new actions, `refund_stray` and `sweep_stray`, release payments sent to the reserve's address by mistake.
+* The bond launcher commits to the root's id as well as its Merkle root.
+* Scoring now names the addresses that count as burned for CATs and NFT collections, and requires a complete account of a CAT's holders.
+* Every action has a new tree hash.
 
 **Revision 5 (2026-12-22).** Text only; no puzzle changed. The correction of a wrong root now says what happens to the fraction of a mojo of a correctly scored holder. Known limits and the guidance for implementers warn that a payment sent straight to the reserve's address is lost.
 
