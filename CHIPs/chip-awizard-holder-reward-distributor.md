@@ -551,7 +551,7 @@ The fee recipient gains from a rejected dispute, so it SHOULD NOT be a party tha
 * **An operator that returns very late may be too late.** If no root covers a campaign for `claim_window + reclaim_grace` blocks after its end, the creator can reclaim it, unless a root that owes its holders more is pending or has been claimable for less than a full claim window.
 * **An unresolved dispute blocks progress.** While a dispute is open, no root can be posted and no campaign can be reclaimed. If the guardian and the admin were both lost at that moment, holders could still claim from the active root, but the remainder would be locked. This is a further reason to make those roles recoverable.
 * **The bond is a fixed amount of XCH.** If its value rises, disputing becomes harder. If it falls, freezing roots becomes cheaper. Each rejected dispute still costs the disputer the whole bond.
-* **Dispute windows are short compared with human response times.** The check is only as good as the software watching it. Anyone with a stake in a campaign SHOULD be able to run a watcher that recomputes each pending root.
+* **Dispute windows are short compared with human response times.** The check is only as good as the software watching it. Anyone with a stake in a campaign SHOULD be able to run a watcher that recomputes each pending root. A watcher SHOULD treat a root it cannot recompute as a warning, never as a match.
 * **Revocable CATs are outside profile 1.** The reserve and every payment use the plain CAT layer, without the revocation layer of CHIP-0038. A distributor MUST NOT be offered for a reward asset whose coins carry that layer.
 * **A payment sent straight to the reserve's address is not a deposit.** It credits no one and never joins the reserve, which grows only through `create`. A standard wallet's payment can be refunded by anyone. Any other payment, such as one from an offer, a vault or a singleton, waits `reclaim_grace` blocks and then depends on the guardian. A revocable CAT sent there cannot be released, and neither can a coin sent to the bond's address.
 * **The number of campaigns is limited** by `max_campaigns`, because they are held in state. The admin can reclaim a finished campaign for its creator, so an abandoned one does not hold its place forever.
@@ -578,6 +578,7 @@ The fee recipient gains from a rejected dispute, so it SHOULD NOT be a party tha
 * Never show the reserve's address as somewhere to pay, even though a mistaken payment can often be returned. A sponsor who wants to add funds creates another campaign.
 * Before signing, rebuild the campaign id or the claim leaf from what the user sees. Do not sign a hash supplied by a server.
 * Do not put two payments of the same amount to the same address in one singleton spend, because they would create the same coin twice.
+* Watch every distributor you operate or guard, and show the result of the check wherever guardians approve a veto or settle a dispute. If there is no result, say so.
 * An action added to these puzzles makes a new profile, and needs its own review.
 
 ## Additional Assets
@@ -593,6 +594,8 @@ These live beside the reference implementation, in the public [`forge-campaign`]
 * License and third-party notices - [`LICENSE`](https://github.com/awizardxch/forge-campaign/blob/a0903b023421d030c554d34b1458f65394e0bf8c/LICENSE), [`THIRD_PARTY_NOTICES.md`](https://github.com/awizardxch/forge-campaign/blob/a0903b023421d030c554d34b1458f65394e0bf8c/THIRD_PARTY_NOTICES.md)
 
 ## Revision History
+
+**Revision 7 (2026-12-25).** Text only; no puzzle changed. Known limits now say that a watcher treats a root it cannot recompute as a warning. The guidance for implementers now says to watch every distributor, and to show the result, or that there is none, where a veto or dispute is decided.
 
 **Revision 6 (2026-12-23).** The puzzles of profile 1 changed, before any distributor of this profile was launched on mainnet:
 
