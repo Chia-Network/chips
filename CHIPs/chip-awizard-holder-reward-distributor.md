@@ -476,7 +476,7 @@ The bond launcher and the finalizer are the same as in the revision described be
 
 This section records one deployment on 2026-12-26. It is an example and not part of the specification.
 
-The implementation has run on mainnet since November 2026, including campaigns for holders of liquidity tokens from [Forge](https://github.com/Chia-Network/chips/pull/217) pools. On 2026-12-26, eleven distributors held 16 campaigns. Nine of them, with 14 campaigns, run the previous revision of the puzzles, which has ten actions and counts the claim window only from the campaign's end. They keep it, because a distributor cannot be changed, and they are not distributors of profile 1 as defined here. The other two are distributors of profile 1, with one campaign each. Both have had roots posted and become active, and no holder had claimed from them yet. On testnet11, all twelve actions of profile 1 have run on chain. Forge is one user of this proposal and not a requirement of it.
+The implementation has run on mainnet since November 2026, including campaigns for holders of liquidity tokens from [Forge](https://github.com/Chia-Network/chips/pull/217) pools. On 2026-12-26, eleven distributors held 16 campaigns. Nine of them, with 14 campaigns, run the previous revision of the puzzles, which has ten actions and counts the claim window only from the campaign's end. They keep it, because a distributor cannot be changed, and they are not distributors of profile 1 as defined here. The other two are distributors of profile 1, with one campaign each. Both have had roots posted and become active, and the first claim, from the NFT campaign, was paid on 2026-12-26. On testnet11, all twelve actions of profile 1 have run on chain. Forge is one user of this proposal and not a requirement of it.
 
 The puzzles accept all three kinds of campaign. The implementation has used them to different extents:
 
@@ -594,6 +594,8 @@ These live beside the reference implementation, in the public [`forge-campaign`]
 * License and third-party notices - [`LICENSE`](https://github.com/awizardxch/forge-campaign/blob/a0903b023421d030c554d34b1458f65394e0bf8c/LICENSE), [`THIRD_PARTY_NOTICES.md`](https://github.com/awizardxch/forge-campaign/blob/a0903b023421d030c554d34b1458f65394e0bf8c/THIRD_PARTY_NOTICES.md)
 
 ## Revision History
+
+**Revision 9 (2026-12-26).** Text only; no puzzle changed. The deployment section now records the first claim paid on mainnet by a distributor of profile 1.
 
 **Revision 8 (2026-12-26).** Text only; no puzzle changed. The deployment section now records the first two mainnet distributors of profile 1 and the first mainnet campaign for an NFT collection.
 
