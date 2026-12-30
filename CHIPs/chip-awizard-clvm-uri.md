@@ -52,7 +52,7 @@ Nothing that exists stops working.
 
 **`REMARK`, and not a new condition or DataLayer.** `REMARK` is already in consensus, and all full nodes keep the spends. DataLayer stores a root on chain, but the data stays with those who choose to mirror it.
 
-**A narrow syntax.** Libraries for URLs change the case of hosts, resolve `..`, and escape characters. The coin id is lowercase hex, and the name has only characters that no such library touches, so there's one way to write each URI.
+**A narrow syntax.** Libraries for URLs change the case of hosts, resolve `..`, and escape characters. The coin id is lowercase hex, and the name has only characters that no such library touches (apart from the names `.` and `..`, which nobody needs). So there's one way to write each URI.
 
 **Fixed limits.** NFTs can be sent to anyone, and wallets load their files by themselves. Every reader needs limits, and if they differed, a file could work in one wallet and not in another.
 
@@ -70,7 +70,7 @@ clvm://<coin id>/<name>
 
 * `clvm://` is lowercase.
 * `<coin id>` is the id of the index coin, as exactly 64 lowercase hexadecimal digits, without `0x`.
-* `<name>` is everything after the next `/`. It MAY be empty. It MUST only have the characters `A-Z a-z 0-9 . _ ~ -`.
+* `<name>` is everything after the next `/`. It MAY be empty. It MUST only have the characters `A-Z a-z 0-9 . _ ~ -`. It SHOULD NOT be `.` or `..`, since libraries for URLs take these out. A reader doesn't treat them in any special way.
 
 Anything else, such as a query, a fragment, a second slash or an escaped character, is not a URI of this kind. A reader MUST NOT try to correct it.
 
@@ -156,6 +156,7 @@ The program runs as CLVM does in consensus, with the operators in this table and
 | `any`, `all` | `21`, `22` | 200, and 300 for each argument |
 
 * "Each byte" means each byte of all arguments, as they are, with any leading zeros. "New bytes" are those of the numbers that come out.
+* `substr` costs 1, however many bytes it returns, as in consensus. They aren't new bytes, but a part of its first argument, so a reader SHOULD refer to them there and not copy them.
 * In `*`, m is the length of the argument, and l is the length of the first argument, or after that the size of the product so far.
 * In `ash` and `lsh`, s is the size of the result.
 * The size of a number is how many bytes its absolute value takes, without a sign: 0 for 0, 1 for 255 and for -255, 2 for 256.
@@ -203,7 +204,7 @@ The [clvm-uri repository](https://github.com/awizardxch/clvm-uri) is open source
 
 * [`clvm-uri.js`](https://github.com/awizardxch/clvm-uri/blob/main/js/clvm-uri.js), a reader for browsers and Node, without dependencies.
 * [`clvm_uri.py`](https://github.com/awizardxch/clvm-uri/blob/main/python/clvm_uri.py), which publishes files and reads them, in Python. It uses chia-blockchain for coins, and runs programs itself.
-* [An example](https://github.com/awizardxch/clvm-uri/tree/main/example): a small generative collection in Chialisp, with a test that publishes it on the simulator and reads it back.
+* [An example](https://github.com/awizardxch/clvm-uri/tree/main/example): a small generative collection in Chialisp, with a test that publishes it on the simulator and reads it back. It's also on testnet11: `clvm://ef012db41a84f618e174c9b086be18e3f8ee558ce9b216ee7f32b6a2a3ef8d3d/42.svg`.
 
 Besides that:
 
